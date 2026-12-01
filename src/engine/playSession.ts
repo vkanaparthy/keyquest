@@ -1,0 +1,412 @@
+import type { Hand, PlayMode, Song } from '../music/types'
+
+/**
+ * Runs one play-through of a song and scores it.
+ *
+ * - wait:     the roll stops at each note (or chord) until you play it. Only right/wrong keys count.
+ * - practice: the roll keeps moving (usually slowed down); timing and holds are scored.
+ * - perform:  full tempo, same scoring as practice; the only mode that can earn 3 stars below 100% tempo.
+ *
+ * Time is measured in beats. Input events carry performance.now() timestamps, so a key
+ * pressed between two animation frames is judged at the moment it was actually pressed.
+ */
+
+export type Rating = 'perfect' | 'good'
+
+export interface NoteJudgement {
+  status: 'pending' | 'hit' | 'missed'
+  rating?: Rating
+  offsetMs?: number
+  pressBeat?: number
+  releaseBeat?: number
+  heldRatio?: number
+  holding: boolean
+}
+
+export interface WrongPress {
+  midi: number
+  beat: number
+  /** The note the player was most likely aiming for. */
+  expected?: number
+}
+
+export interface BarStats {
+  bar: number
+  notes: number
+  missed: number
+  wrong: number
+  avgOffsetMs: number | null
+}
+
+export interface HandStats {
+  total: number
+  hit: number
+}
+
+export interface PlayResult {
+  songId: string
+  songTitle: string
+  mode: PlayMode
+  tempoScale: number
+  bpm: number
+  total: number
+  hits: number
+  perfect: number
+  good: number
+  missed: number
+  wrongPresses: number
+  shortHolds: number
+  early: number
+  late: number
+  avgOffsetMs: number | null
+  accuracy: number
+  stars: number
+  maxStars: number
+  perHand: Record<Hand, HandStats>
+  perBar: BarStats[]
+  missedNotes: Array<{ midi: number; bar: number; hand: Hand }>
+  wrongDetails: WrongPress[]
+  shortHoldNotes: Array<{ midi: number; bar: number; heldRatio: number }>
+}
+
+export interface SessionOptions {
+  mode: PlayMode
+  tempoScale: number
+  metronome: boolean
+}
+
+const PERFECT_MS = 110
+const WINDOW_EARLY_S = 0.25
+const WINDOW_LATE_S = 0.25
+/** In wait mode a key may be pressed this early (before the roll reaches it). */
+const WAIT_EARLY_S = 0.45
+/** Only notes at least this long (in beats) have their hold length scored. */
+const HOLD_MIN_BEATS = 1.5
+const HOLD_OK_RATIO = 0.6
+const FLASH_MS = 260
+
+export class PlaySession {
+  readonly song: Song
+  readonly mode: PlayMode
+  readonly tempoScale: number
+  readonly metronome: boolean
+  readonly secPerBeat: number
+  readonly endBeat: number
+  readonly leadInBeats: number
+
+  beat: number
+  waiting = false
+  finished = false
+  judgements: NoteJudgement[]
+  wrong: WrongPress[] = []
+  /** Short-lived key colors for the keyboard: midi -> kind + expiry (performance.now()). */
+  readonly keyFlash = new Map<number, { kind: 'good' | 'wrong'; until: number }>()
+
+  onTick?: (beatIndex: number, accent: boolean) => void
+  onFinish?: (result: PlayResult) => void
+
+  private lastNow: number | null = null
+  private lastTick: number
+
+  constructor(song: Song, options: SessionOptions) {
+    this.song = song
+    this.mode = options.mode
+    this.tempoScale = options.tempoScale
+    this.metronome = options.metronome
+    this.secPerBeat = 60 / (song.bpm * options.tempoScale)
+    this.endBeat = Math.max(0, ...song.notes.map((n) => n.start + n.dur))
+    // Timed modes get a full bar of count-in clicks; wait mode just scrolls in.
+    this.leadInBeats = this.mode === 'wait' ? 2 : song.beatsPerBar
+    this.beat = -this.leadInBeats
+    this.lastTick = Math.floor(this.beat) - 1
+    this.judgements = song.notes.map(() => ({ status: 'pending', holding: false }))
+  }
+
+  get started(): boolean {
+    return this.lastNow !== null
+  }
+
+  start(now: number): void {
+    this.lastNow = now
+    this.paused = false
+  }
+
+  paused = false
+
+  /** Freezes the roll (no time passes, keys are ignored) until resume(). */
+  pause(): void {
+    this.paused = true
+  }
+
+  resume(now: number): void {
+    if (!this.paused) return
+    this.paused = false
+    this.lastNow = now
+  }
+
+  /** Index of the first note still waiting to be played, or -1. */
+  private firstPendingIndex(): number {
+    return this.judgements.findIndex((j) => j.status === 'pending')
+  }
+
+  /** Beat position at a given performance.now() time. */
+  private beatAt(time: number): number {
+    if (this.lastNow === null || this.waiting) return this.beat
+    return this.beat + (time - this.lastNow) / 1000 / this.secPerBeat
+  }
+
+  private beatsFromSeconds(seconds: number): number {
+    return seconds / this.secPerBeat
+  }
+
+  update(now: number): void {
+    if (this.lastNow === null || this.finished || this.paused) return
+    const dt = Math.max(0, Math.min(0.25, (now - this.lastNow) / 1000))
+    this.lastNow = now
+    let next = this.beat + dt / this.secPerBeat
+
+    if (this.mode === 'wait') {
+      const i = this.firstPendingIndex()
+      if (i >= 0 && next >= this.song.notes[i].start) {
+        next = this.song.notes[i].start
+        this.waiting = true
+      } else {
+        this.waiting = false
+      }
+    } else {
+      const late = this.beatsFromSeconds(WINDOW_LATE_S)
+      this.song.notes.forEach((note, i) => {
+        const j = this.judgements[i]
+        if (j.status === 'pending' && next > note.start + late) j.status = 'missed'
+      })
+    }
+
+    // Metronome ticks on every whole beat crossed (count-in included).
+    if (!this.waiting) {
+      const whole = Math.floor(next)
+      while (this.lastTick < whole) {
+        this.lastTick += 1
+        if (this.metronome && this.lastTick < this.endBeat) {
+          const bar = this.song.beatsPerBar
+          this.onTick?.(this.lastTick, ((this.lastTick % bar) + bar) % bar === 0)
+        }
+      }
+    }
+
+    this.beat = next
+
+    // Notes still held after their full length count as fully held.
+    this.song.notes.forEach((note, i) => {
+      const j = this.judgements[i]
+      if (j.holding && this.beat >= note.start + note.dur) {
+        j.holding = false
+        j.heldRatio = 1
+        j.releaseBeat = note.start + note.dur
+      }
+    })
+
+    const done = this.judgements.every((j) => j.status !== 'pending' && !j.holding)
+    if (done && this.beat >= this.endBeat + 0.5) {
+      this.finished = true
+      this.onFinish?.(this.result())
+    }
+  }
+
+  noteOn(midi: number, time: number): void {
+    if (!this.started || this.finished || this.paused) return
+    const eb = this.beatAt(time)
+    let best = -1
+    let bestDiff = Infinity
+
+    if (this.mode === 'wait') {
+      const early = this.beatsFromSeconds(WAIT_EARLY_S)
+      const first = this.firstPendingIndex()
+      if (first >= 0) {
+        const groupStart = this.song.notes[first].start
+        this.song.notes.forEach((note, i) => {
+          if (this.judgements[i].status !== 'pending' || note.midi !== midi) return
+          // Only the current note/chord can be played, and only once it is close.
+          if (Math.abs(note.start - groupStart) > 0.01 || note.start - eb > early) return
+          const diff = Math.abs(note.start - eb)
+          if (diff < bestDiff) {
+            best = i
+            bestDiff = diff
+          }
+        })
+      }
+    } else {
+      const early = this.beatsFromSeconds(WINDOW_EARLY_S)
+      const late = this.beatsFromSeconds(WINDOW_LATE_S)
+      this.song.notes.forEach((note, i) => {
+        if (this.judgements[i].status !== 'pending' || note.midi !== midi) return
+        const diff = eb - note.start
+        if (diff < -early || diff > late) return
+        if (Math.abs(diff) < bestDiff) {
+          best = i
+          bestDiff = Math.abs(diff)
+        }
+      })
+    }
+
+    if (best >= 0) {
+      const note = this.song.notes[best]
+      const offsetMs = this.mode === 'wait' ? 0 : (eb - note.start) * this.secPerBeat * 1000
+      this.judgements[best] = {
+        status: 'hit',
+        rating: Math.abs(offsetMs) <= PERFECT_MS ? 'perfect' : 'good',
+        offsetMs,
+        pressBeat: eb,
+        holding: true,
+      }
+      this.keyFlash.set(midi, { kind: 'good', until: time + FLASH_MS })
+    } else {
+      this.wrong.push({ midi, beat: eb, expected: this.expectedNear(eb, midi) })
+      this.keyFlash.set(midi, { kind: 'wrong', until: time + FLASH_MS })
+    }
+  }
+
+  noteOff(midi: number, time: number): void {
+    if (!this.started) return
+    const eb = this.beatAt(time)
+    let latest = -1
+    this.song.notes.forEach((note, i) => {
+      if (note.midi === midi && this.judgements[i].holding) latest = i
+    })
+    if (latest < 0) return
+    const note = this.song.notes[latest]
+    const j = this.judgements[latest]
+    j.holding = false
+    j.releaseBeat = eb
+    j.heldRatio = Math.max(0, Math.min(1, (eb - note.start) / note.dur))
+  }
+
+  /** The pending note closest in time (preferring the closest pitch) to a wrong press. */
+  private expectedNear(beat: number, played: number): number | undefined {
+    let pick: number | undefined
+    let score = Infinity
+    this.song.notes.forEach((note, i) => {
+      if (this.judgements[i].status !== 'pending') return
+      const s = Math.abs(note.start - beat) * 10 + Math.abs(note.midi - played) * 0.1
+      if (s < score && Math.abs(note.start - beat) <= 1) {
+        score = s
+        pick = note.midi
+      }
+    })
+    return pick
+  }
+
+  /** Upcoming notes the player should be about to play (lit on the keyboard as a guide). */
+  upcomingMidis(windowBeats = 0.6): Set<number> {
+    const set = new Set<number>()
+    this.song.notes.forEach((note, i) => {
+      if (this.judgements[i].status === 'pending' && note.start - this.beat <= windowBeats && note.start - this.beat >= -0.3) {
+        set.add(note.midi)
+      }
+    })
+    return set
+  }
+
+  result(): PlayResult {
+    const { song, mode } = this
+    const timed = mode !== 'wait'
+    const bar = (beat: number) => Math.floor(beat / song.beatsPerBar) + 1
+    const perHand: Record<Hand, HandStats> = { L: { total: 0, hit: 0 }, R: { total: 0, hit: 0 } }
+    const barMap = new Map<number, { notes: number; missed: number; wrong: number; offsets: number[] }>()
+    const getBar = (b: number) => {
+      let entry = barMap.get(b)
+      if (!entry) {
+        entry = { notes: 0, missed: 0, wrong: 0, offsets: [] }
+        barMap.set(b, entry)
+      }
+      return entry
+    }
+
+    let perfect = 0
+    let good = 0
+    let missed = 0
+    let shortHolds = 0
+    let early = 0
+    let late = 0
+    const offsets: number[] = []
+    const missedNotes: PlayResult['missedNotes'] = []
+    const shortHoldNotes: PlayResult['shortHoldNotes'] = []
+
+    song.notes.forEach((note, i) => {
+      const j = this.judgements[i]
+      const b = getBar(bar(note.start))
+      b.notes += 1
+      perHand[note.hand].total += 1
+      if (j.status === 'hit') {
+        perHand[note.hand].hit += 1
+        if (j.rating === 'perfect') perfect += 1
+        else good += 1
+        if (timed && j.offsetMs !== undefined) {
+          offsets.push(j.offsetMs)
+          b.offsets.push(j.offsetMs)
+          if (j.offsetMs < -PERFECT_MS) early += 1
+          if (j.offsetMs > PERFECT_MS) late += 1
+        }
+        const ratio = j.heldRatio ?? 1
+        if (timed && note.dur >= HOLD_MIN_BEATS && ratio < HOLD_OK_RATIO) {
+          shortHolds += 1
+          shortHoldNotes.push({ midi: note.midi, bar: bar(note.start), heldRatio: ratio })
+        }
+      } else {
+        missed += 1
+        b.missed += 1
+        missedNotes.push({ midi: note.midi, bar: bar(note.start), hand: note.hand })
+      }
+    })
+    this.wrong.forEach((w) => {
+      getBar(bar(Math.max(0, w.beat))).wrong += 1
+    })
+
+    const total = song.notes.length
+    const noteScore = timed ? perfect + good * 0.85 : perfect + good
+    const raw = total === 0 ? 0 : (noteScore - shortHolds * 0.25 - this.wrong.length * 0.5) / total
+    const accuracy = Math.round(Math.max(0, Math.min(1, raw)) * 100)
+    const maxStars = mode === 'perform' || (mode === 'practice' && this.tempoScale >= 0.999) ? 3 : 2
+    const earned = accuracy >= 90 ? 3 : accuracy >= 75 ? 2 : accuracy >= 50 ? 1 : 0
+    const avg = offsets.length ? offsets.reduce((a, b) => a + b, 0) / offsets.length : null
+
+    return {
+      songId: song.id,
+      songTitle: song.title,
+      mode,
+      tempoScale: this.tempoScale,
+      bpm: Math.round(song.bpm * this.tempoScale),
+      total,
+      hits: perfect + good,
+      perfect,
+      good,
+      missed,
+      wrongPresses: this.wrong.length,
+      shortHolds,
+      early,
+      late,
+      avgOffsetMs: avg === null ? null : Math.round(avg),
+      accuracy,
+      stars: Math.min(earned, maxStars),
+      maxStars,
+      perHand,
+      perBar: [...barMap.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([b, s]) => ({
+          bar: b,
+          notes: s.notes,
+          missed: s.missed,
+          wrong: s.wrong,
+          avgOffsetMs: s.offsets.length ? Math.round(s.offsets.reduce((x, y) => x + y, 0) / s.offsets.length) : null,
+        })),
+      missedNotes,
+      wrongDetails: this.wrong.slice(0, 40),
+      shortHoldNotes,
+    }
+  }
+}
+
+/** Stars for the key-finding and finger games, from first-try accuracy. */
+export function gameStars(firstTryCorrect: number, rounds: number): number {
+  const ratio = rounds === 0 ? 0 : firstTryCorrect / rounds
+  return ratio >= 0.9 ? 3 : ratio >= 0.7 ? 2 : 1
+}
