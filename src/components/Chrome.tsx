@@ -22,18 +22,19 @@ export function MidiPill() {
   const name = selectedDeviceName()
   let tone = 'warn'
   let text = 'No piano connected'
-  if (input.status === 'unsupported') text = 'Web MIDI not supported: use Chrome'
-  else if (input.status === 'denied') text = 'MIDI blocked'
-  else if (input.status === 'requesting') text = 'Connecting…'
-  else if (name) {
+  if (name) {
     tone = 'ok'
     text = name
-  }
+  } else if (input.status === 'unsupported') text = 'Web MIDI not supported: use Chrome'
+  else if (input.status === 'denied') text = 'MIDI blocked'
+  else if (input.status === 'requesting') text = 'Connecting…'
+  const sharing = name && input.status === 'ready' && input.devices.length > 0 && input.shareMidi && input.peers > 1
   return (
     <button type="button" className={`pill pill-${tone}`} onClick={() => go({ name: 'settings' })} title="MIDI settings">
       <span className="dot" />
       {text}
-      {!name && <span className="pill-hint">Keys A–K work too ({noteName(input.computerBase)})</span>}
+      {sharing && <span className="pill-hint">sharing with {input.peers - 1} device{input.peers > 2 ? 's' : ''}</span>}
+      {!name && !input.remoteSeen && <span className="pill-hint">Keys A–K work too ({noteName(input.computerBase)})</span>}
     </button>
   )
 }

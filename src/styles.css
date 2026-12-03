@@ -1111,3 +1111,151 @@ details summary {
     justify-self: start;
   }
 }
+
+/* ---------------- calibration ---------------- */
+
+.calibration {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.beat-track {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 5px;
+}
+
+.beat-track .beat {
+  height: 40px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  transition: transform 0.08s;
+}
+
+.beat-track .beat.count {
+  background: transparent;
+  font-size: 14px;
+}
+
+.beat-track .beat.now {
+  background: var(--right);
+  color: #2a1600;
+  transform: scale(1.08);
+}
+
+.beat-track .beat.tapped {
+  background: rgba(61, 220, 151, 0.2);
+  border-color: var(--good);
+  color: var(--good);
+}
+
+.beat-track .beat.now.tapped {
+  background: var(--good);
+  color: #062a1b;
+}
+
+.calib-status {
+  font-size: 18px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.calib-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(61, 220, 151, 0.08);
+  border: 1px solid rgba(61, 220, 151, 0.3);
+}
+
+.field.grow {
+  flex: 1;
+  min-width: 260px;
+  gap: 12px;
+}
+
+.field.grow input[type='range'] {
+  flex: 1;
+  max-width: 220px;
+}
+
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.roll-overlay .calibrate-hint {
+  pointer-events: auto;
+}
+
+.relay-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(74, 168, 255, 0.08);
+  border: 1px solid rgba(74, 168, 255, 0.25);
+}
+
+/* ---------------- mixed reality ---------------- */
+
+.mr-screen {
+  position: relative;
+}
+
+.mr-canvas {
+  position: fixed !important;
+  inset: 0;
+  z-index: 0;
+}
+
+.mr-screen > :not(.mr-canvas) {
+  position: relative;
+  z-index: 1;
+}
+
+.mr-body {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  padding: 24px 20px;
+}
+
+.mr-preview-bar {
+  position: fixed !important;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 8px 8px 16px;
+  border-radius: 999px;
+  background: rgba(20, 18, 31, 0.92);
+  border: 1px solid var(--line);
+}
+
+body.in-xr {
+  background: transparent;
+}
+
+.loading {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}

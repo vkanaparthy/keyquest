@@ -1,13 +1,16 @@
-import { useEffect } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { useNoteEvents } from './hooks'
 import { audioSettings, synthNoteOff, synthNoteOn, unlockAudio } from './services/audio'
-import { connectMidi, installComputerKeyboard } from './services/input'
+import { connectMidi, installComputerKeyboard, installRelay, setShareMidi } from './services/input'
 import { FreePlayScreen } from './screens/FreePlayScreen'
 import { MapScreen } from './screens/MapScreen'
 import { ProfilesScreen } from './screens/ProfilesScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { StepScreen } from './screens/StepScreen'
 import { useActiveProfile, useAppStore } from './store/useAppStore'
+
+// Loaded on demand: the 3D / XR code is large and only needed for mixed reality.
+const MRScreen = lazy(() => import('./mr/MRScreen'))
 
 export default function App() {
   const screen = useAppStore((s) => s.screen)
@@ -17,6 +20,7 @@ export default function App() {
   // One-time setup: computer keyboard input, MIDI connection, audio unlock on first gesture.
   useEffect(() => {
     installComputerKeyboard()
+    installRelay()
     void connectMidi(useAppStore.getState().settings.midiDeviceId)
     const unlock = () => unlockAudio()
     window.addEventListener('pointerdown', unlock, { once: true })
@@ -27,6 +31,8 @@ export default function App() {
     }
   }, [])
 
+  useEffect(() => setShareMidi(settings.shareMidi), [settings.shareMidi])
+
   useEffect(() => {
     audioSettings.metronomeVolume = settings.metronomeVolume
     audioSettings.synthVolume = settings.synthVolume
@@ -34,7 +40,7 @@ export default function App() {
 
   // The app makes sound for computer/screen keys; the real piano makes its own.
   useNoteEvents((event) => {
-    if (event.source === 'midi' && !settings.echoMidi) return
+    if ((event.source === 'midi' || event.source === 'remote') && !settings.echoMidi) return
     if (event.type === 'on') synthNoteOn(event.midi, event.velocity)
     else synthNoteOff(event.midi)
   })
@@ -49,6 +55,11 @@ export default function App() {
       {!needsProfile && screen.name === 'step' && <StepScreen stepId={screen.stepId} />}
       {screen.name === 'settings' && <SettingsScreen />}
       {!needsProfile && screen.name === 'free' && <FreePlayScreen />}
+      {!needsProfile && screen.name === 'mr' && (
+        <Suspense fallback={<div className="screen center loading">Loading mixed reality…</div>}>
+          <MRScreen stepId={screen.stepId} />
+        </Suspense>
+      )}
     </div>
   )
 }

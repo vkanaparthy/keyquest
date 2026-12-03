@@ -5,6 +5,9 @@ import type { FingerStep, Hand, Song, SongNote, SongStep, Step, Unit } from '../
 /* Tiny melody notation                                               */
 /*   "E4 q D4 q C4 h | r q G4 dh"                                     */
 /*   w=4 beats, dh=3, h=2, dq=1.5, q=1, e=0.5 ; r = rest ; | ignored  */
+/*   "F4/1 q"        explicit finger number (thumb-under, stretches)  */
+/*   "C4+E4+G4 h"    chord: notes played together                     */
+/*   "B3/1+D4/2+G4/5 w"  chord with explicit fingers                  */
 /* ------------------------------------------------------------------ */
 
 const DURATIONS: Record<string, number> = { w: 4, dh: 3, h: 2, dq: 1.5, q: 1, e: 0.5 }
@@ -27,10 +30,15 @@ export function melody(hand: Hand, position: Position, text: string, startBeat =
     const dur = DURATIONS[durToken]
     if (dur === undefined) throw new Error(`Unknown duration "${durToken}" in "${text}"`)
     if (pitch !== 'r') {
-      const midi = parseNote(pitch)
-      if (midi === null) throw new Error(`Unknown note "${pitch}" in "${text}"`)
-      const fingerIndex = position.indexOf(midi)
-      notes.push({ midi, start: beat, dur, hand, finger: fingerIndex >= 0 ? fingerIndex + 1 : undefined })
+      for (const part of pitch.split('+')) {
+        const [name, fingerText] = part.split('/')
+        const midi = parseNote(name)
+        if (midi === null) throw new Error(`Unknown note "${part}" in "${text}"`)
+        const fingerIndex = position.indexOf(midi)
+        const finger = fingerText ? Number(fingerText) : fingerIndex >= 0 ? fingerIndex + 1 : undefined
+        if (finger !== undefined && !(finger >= 1 && finger <= 5)) throw new Error(`Bad finger "${part}" in "${text}"`)
+        notes.push({ midi, start: beat, dur, hand, finger })
+      }
     }
     beat += dur
   }
@@ -369,6 +377,340 @@ export const UNITS: Unit[] = [
           ...rh('G4 q E4 q C4 h', 16),
           ...lh('G3 q E3 q C3 h', 20),
         ]),
+      }),
+    ],
+  },
+  {
+    id: 'u5',
+    number: 5,
+    title: 'Hands together',
+    kidTitle: 'Team hands',
+    emoji: '🤝',
+    summary: 'Both hands at once: matching notes, then a melody over long bass notes.',
+    steps: [
+      {
+        kind: 'intro',
+        id: 'u5-together',
+        title: 'Two hands at once',
+        text: 'Playing with both hands is a new skill on its own. Start slowly and let each hand do one simple job.',
+        kidText: 'Time for your hands to work as a team!',
+        range: [43, 72],
+        highlight: [
+          ...RH_C_POSITION.map((midi, i) => ({ midi, label: String(i + 1), hand: 'R' as Hand })),
+          ...LH_C_POSITION.map((midi, i) => ({ midi, label: String(i + 1), hand: 'L' as Hand })),
+        ],
+        points: [
+          'Put both hands in C position: right thumb on Middle C, left little finger on the C below.',
+          'When an orange and a blue bar reach the line together, press both keys at the same moment.',
+          'Use Wait mode first. The music waits until both keys are down.',
+          'In these songs the left hand mostly holds long notes while the right hand plays the tune. Keep the left key down for the whole bar.',
+        ],
+        kidPoints: [
+          'Both hands go home: right thumb on Middle C, left pinky on the C below.',
+          'Orange and blue bars landing together? Press both at the same time, like a high five!',
+          'Wait mode is your friend. The music waits for both hands.',
+          'The left hand plays loooong notes. Keep it pressed down while the right hand sings.',
+        ],
+      },
+      songStep({
+        id: 'u5-mirror',
+        title: 'Walking together',
+        text: 'Both hands play the same notes, an octave apart. Thumbs and little fingers do different jobs!',
+        kidText: 'Both hands walk together: same notes, low and high.',
+        defaultMode: 'wait',
+        song: song('walk-together', 'Walking together', 66, [
+          ...rh('C4 h D4 h | E4 h D4 h | E4 h F4 h | E4 w'),
+          ...lh('C3 h D3 h | E3 h D3 h | E3 h F3 h | E3 w'),
+        ]),
+      }),
+      songStep({
+        id: 'u5-buns-drone',
+        title: 'Hot Cross Buns with a bass note',
+        text: 'The right hand plays the tune. The left hand holds one long note in each bar.',
+        kidText: 'Right hand sings the song, left hand hums along!',
+        defaultMode: 'wait',
+        song: song('buns-bass', 'Hot Cross Buns with bass', 76, [
+          ...rh('E4 q D4 q C4 h | E4 q D4 q C4 h | C4 q C4 q D4 q D4 q | E4 q D4 q C4 h'),
+          ...lh('C3 w | C3 w | C3 h G3 h | C3 w'),
+        ]),
+      }),
+      songStep({
+        id: 'u5-mary-bass',
+        title: 'Mary Had a Little Lamb with bass',
+        text: 'Left hand plays C (finger 5) or G (thumb) at the start of each bar and holds it.',
+        kidText: 'Mary’s lamb, now with a bass part. Low C or low G at the start of each bar!',
+        defaultMode: 'wait',
+        song: song('mary-bass', 'Mary with bass', 80, [
+          ...rh(
+            'E4 q D4 q C4 q D4 q | E4 q E4 q E4 h | D4 q D4 q D4 h | E4 q G4 q G4 h | E4 q D4 q C4 q D4 q | E4 q E4 q E4 q E4 q | D4 q D4 q E4 q D4 q | C4 w',
+          ),
+          ...lh('C3 w | C3 w | G3 w | C3 w | C3 w | C3 w | G3 w | C3 w'),
+        ]),
+      }),
+      songStep({
+        id: 'u5-ode-bass',
+        title: 'Ode to Joy with bass',
+        text: 'The bass alternates between C and G. In the last bar of each line the left hand changes halfway.',
+        kidText: 'Beethoven with both hands. You’re a real pianist now!',
+        defaultMode: 'wait',
+        song: song('ode-bass', 'Ode to Joy with bass', 80, [
+          ...rh(
+            'E4 q E4 q F4 q G4 q | G4 q F4 q E4 q D4 q | C4 q C4 q D4 q E4 q | E4 dq D4 e D4 h | E4 q E4 q F4 q G4 q | G4 q F4 q E4 q D4 q | C4 q C4 q D4 q E4 q | D4 dq C4 e C4 h',
+          ),
+          ...lh('C3 w | G3 w | C3 w | G3 w | C3 w | G3 w | C3 w | G3 h C3 h'),
+        ]),
+      }),
+    ],
+  },
+  {
+    id: 'u6',
+    number: 6,
+    title: 'Rests & eighth notes',
+    kidTitle: 'Stop and go',
+    emoji: '⏯️',
+    summary: 'Silent beats, quick pairs of notes, and the real rhythm of Hot Cross Buns.',
+    steps: [
+      {
+        kind: 'intro',
+        id: 'u6-rhythm',
+        title: 'Silence and quick notes',
+        text: 'Music is made of sound and silence. Rests are counted silences; eighth notes are two quick notes in one beat.',
+        kidText: 'Sometimes music stops for a moment, and sometimes it runs!',
+        range: C_RANGE,
+        highlight: [{ midi: MIDDLE_C, label: 'Middle C' }],
+        points: [
+          'A rest is a beat where you play nothing. On the roll it’s an empty gap. Keep counting through it.',
+          'An eighth note lasts half a beat. Two of them fit in one click: count “1 and 2 and 3 and 4 and”.',
+          'Eighth notes look like short bars, half the length of a quarter note.',
+          'Use Practice mode with the metronome. Rhythm is what these steps are about.',
+        ],
+        kidPoints: [
+          'A rest means “shh!”: no playing, but keep counting in your head.',
+          'Eighth notes are speedy: two of them squeeze into one tick. Say “1-and, 2-and”.',
+          'Short bars on the roll are the speedy notes.',
+          'Turn on the metronome and feel the tick-tock.',
+        ],
+      },
+      songStep({
+        id: 'u6-rests',
+        title: 'Rest stop',
+        text: 'Play, rest, play, rest. Lift your finger off during each rest and keep counting.',
+        kidText: 'Play, shh, play, shh!',
+        defaultMode: 'practice',
+        metronome: true,
+        song: song('rest-stop', 'Rest stop', 72, rh('C4 q r q E4 q r q | G4 q r q E4 q r q | C4 q E4 q G4 q r q | C4 h r h')),
+      }),
+      songStep({
+        id: 'u6-eighths',
+        title: 'Eighth-note steps',
+        text: 'Pairs of eighth notes walk up and down the five-finger position. Count “1 and 2 and”.',
+        kidText: 'Speedy fingers! Two quick notes on every tick.',
+        defaultMode: 'practice',
+        metronome: true,
+        song: song(
+          'eighth-steps',
+          'Eighth-note steps',
+          66,
+          rh('C4 e D4 e E4 q E4 e D4 e C4 q | C4 e D4 e E4 e F4 e G4 h | G4 e F4 e E4 e D4 e C4 h | C4 e E4 e G4 e E4 e C4 h'),
+        ),
+      }),
+      songStep({
+        id: 'u6-buns-real',
+        title: 'Hot Cross Buns (real rhythm)',
+        text: 'Now with the real rhythm: “one a-penny, two a-penny” is eight quick eighth notes.',
+        kidText: 'The real Hot Cross Buns, with the speedy “one a-penny, two a-penny” part!',
+        defaultMode: 'practice',
+        metronome: true,
+        song: song(
+          'buns-real',
+          'Hot Cross Buns (real rhythm)',
+          80,
+          rh('E4 q D4 q C4 h | E4 q D4 q C4 h | C4 e C4 e C4 e C4 e D4 e D4 e D4 e D4 e | E4 q D4 q C4 h'),
+        ),
+      }),
+      songStep({
+        id: 'u6-lightly-row',
+        title: 'Lightly Row',
+        text: 'A folk song with rests at the end of some lines. Keep the beat going through the silence.',
+        kidText: 'A sailing song! Rest at the end of some lines, like taking a breath.',
+        defaultMode: 'wait',
+        song: song(
+          'lightly-row',
+          'Lightly Row',
+          88,
+          rh(
+            'G4 q E4 q E4 h | F4 q D4 q D4 h | C4 q D4 q E4 q F4 q | G4 q G4 q G4 q r q | G4 q E4 q E4 h | F4 q D4 q D4 h | C4 q E4 q G4 q G4 q | C4 h r h',
+          ),
+        ),
+      }),
+    ],
+  },
+  {
+    id: 'u7',
+    number: 7,
+    title: 'First chords',
+    kidTitle: 'Chord crew',
+    emoji: '🎶',
+    summary: 'The C, F and G chords, then chords in the left hand under a melody.',
+    steps: [
+      {
+        kind: 'intro',
+        id: 'u7-chords',
+        title: 'What is a chord?',
+        text: 'A chord is three or more notes played together. Three chords (C, F and G) can accompany thousands of songs.',
+        kidText: 'A chord is when three notes sing together, like a little choir!',
+        range: [55, 72],
+        highlight: [
+          { midi: 60, label: '1', hand: 'R' },
+          { midi: 64, label: '3', hand: 'R' },
+          { midi: 67, label: '5', hand: 'R' },
+        ],
+        points: [
+          'C chord: C, E and G, with right-hand fingers 1, 3 and 5. Skip a white key between each note.',
+          'F chord (in this position): C, F and A, fingers 1, 3 and 5. The thumb stays on C; the other fingers move up.',
+          'G chord (in this position): B, D and G, fingers 1, 2 and 5. The thumb slides down to B.',
+          'Press all three keys at exactly the same time, with a relaxed, round hand.',
+        ],
+        kidPoints: [
+          'C chord: thumb, middle finger and pinky on C, E and G. Skip a key between each one.',
+          'F chord: thumb stays on C, the other two fingers hop up to F and A.',
+          'G chord: thumb slides down to B, then D and G.',
+          'All three keys go down together, BOOM, like one big sound!',
+        ],
+      },
+      songStep({
+        id: 'u7-c-chord',
+        title: 'C chord blocks',
+        text: 'Only the C chord, in different rhythms. All three keys go down and up together.',
+        kidText: 'Boom, boom, booooom: C chords only!',
+        defaultMode: 'wait',
+        song: song('c-blocks', 'C chord blocks', 66, rh('C4+E4+G4 h C4+E4+G4 h | C4+E4+G4 w | C4+E4+G4 q C4+E4+G4 q C4+E4+G4 h | C4+E4+G4 w')),
+      }),
+      songStep({
+        id: 'u7-c-f',
+        title: 'C and F',
+        text: 'Switch between C and F. The thumb stays on C. Only fingers 3 and 5 move.',
+        kidText: 'C to F and back. Your thumb stays home on C!',
+        defaultMode: 'wait',
+        song: song(
+          'c-and-f',
+          'C and F',
+          66,
+          rh('C4+E4+G4 w | C4/1+F4/3+A4/5 w | C4+E4+G4 h C4/1+F4/3+A4/5 h | C4+E4+G4 w'),
+        ),
+      }),
+      songStep({
+        id: 'u7-c-f-g',
+        title: 'C, F and G',
+        text: 'All three chords. For G, slide the thumb down to B. This order (C F G C) is one of the most common in music.',
+        kidText: 'The three-chord adventure: C, F, G and home to C!',
+        defaultMode: 'wait',
+        song: song(
+          'c-f-g',
+          'C, F and G',
+          66,
+          rh('C4+E4+G4 w | C4/1+F4/3+A4/5 w | B3/1+D4/2+G4/5 w | C4+E4+G4 w | C4+E4+G4 h C4/1+F4/3+A4/5 h | B3/1+D4/2+G4/5 h C4+E4+G4 h'),
+        ),
+      }),
+      songStep({
+        id: 'u7-buns-chords',
+        title: 'Hot Cross Buns with left-hand chords',
+        text: 'The left hand plays chords: C (C E G, fingers 5 3 1) and G (B D G, fingers 5 3 1). The right hand plays the tune.',
+        kidText: 'Left hand plays chords, right hand plays the song. Teamwork!',
+        defaultMode: 'wait',
+        song: song('buns-chords', 'Hot Cross Buns with chords', 72, [
+          ...rh('E4 q D4 q C4 h | E4 q D4 q C4 h | C4 q C4 q D4 q D4 q | E4 q D4 q C4 h'),
+          ...lh('C3+E3+G3 w | C3+E3+G3 w | C3+E3+G3 h B2/5+D3/3+G3/1 h | C3+E3+G3 w'),
+        ]),
+      }),
+    ],
+  },
+  {
+    id: 'u8',
+    number: 8,
+    title: 'Beyond five fingers',
+    kidTitle: 'Explorer hands',
+    emoji: '🚀',
+    summary: 'Thumb-under, the C major scale, and Twinkle Twinkle with a stretch to A.',
+    steps: [
+      {
+        kind: 'intro',
+        id: 'u8-thumb',
+        title: 'Thumb under, finger over',
+        text: 'Five fingers can play more than five notes. The trick: tuck your thumb under to keep going.',
+        kidText: 'Your thumb has a secret move: it can sneak under your hand!',
+        range: [55, 76],
+        highlight: [
+          { midi: 60, label: '1', hand: 'R' },
+          { midi: 62, label: '2', hand: 'R' },
+          { midi: 64, label: '3', hand: 'R' },
+          { midi: 65, label: '1', hand: 'R' },
+          { midi: 67, label: '2', hand: 'R' },
+          { midi: 69, label: '3', hand: 'R' },
+          { midi: 71, label: '4', hand: 'R' },
+          { midi: 72, label: '5', hand: 'R' },
+        ],
+        points: [
+          'The C major scale is all the white keys from C to the next C: 8 notes.',
+          'Going up with the right hand: fingers 1 2 3 on C D E, then tuck the thumb under finger 3 to play F with 1, then 2 3 4 5 on G A B C.',
+          'Going down: 5 4 3 2 1 on C B A G F, then cross finger 3 over the thumb to E, then 2 1 on D C.',
+          'Keep the wrist level and let the hand glide sideways. Don’t twist the elbow.',
+        ],
+        kidPoints: [
+          'A scale is a staircase of white keys, from C up to the next C.',
+          'Going up: 1, 2, 3, then your thumb sneaks under to F, then 2, 3, 4, 5!',
+          'Coming down: 5, 4, 3, 2, 1, then finger 3 hops over your thumb to E, then 2, 1.',
+          'Glide your hand sideways, smooth like a skater.',
+        ],
+      },
+      songStep({
+        id: 'u8-thumb-under',
+        title: 'Thumb-under practice',
+        text: 'Just the tricky move: C D E with 1 2 3, thumb under to F, then back the same way.',
+        kidText: 'Practise the sneaky thumb move, slowly!',
+        defaultMode: 'wait',
+        song: song(
+          'thumb-under',
+          'Thumb-under practice',
+          66,
+          rh('C4/1 q D4/2 q E4/3 q F4/1 q | E4/3 q D4/2 q C4/1 h | C4/1 q D4/2 q E4/3 q F4/1 q | G4/2 q F4/1 q E4/3 h'),
+        ),
+      }),
+      songStep({
+        id: 'u8-scale-up',
+        title: 'C major scale, going up',
+        text: 'All eight notes from Middle C to the C above. Watch for the thumb on F.',
+        kidText: 'Climb the staircase from Middle C all the way up!',
+        defaultMode: 'wait',
+        song: song('scale-up', 'C major scale up', 72, rh('C4/1 q D4/2 q E4/3 q F4/1 q | G4/2 q A4/3 q B4/4 q C5/5 q | C5/5 w')),
+      }),
+      songStep({
+        id: 'u8-scale-both',
+        title: 'C major scale, up and down',
+        text: 'Up with the thumb under, down with finger 3 crossing over. Try it in Practice mode once it feels smooth.',
+        kidText: 'Up the stairs and back down again!',
+        defaultMode: 'wait',
+        song: song(
+          'scale-both',
+          'C major scale up and down',
+          72,
+          rh('C4/1 q D4/2 q E4/3 q F4/1 q | G4/2 q A4/3 q B4/4 q C5/5 q | B4/4 q A4/3 q G4/2 q F4/1 q | E4/3 q D4/2 q C4/1 h'),
+        ),
+      }),
+      songStep({
+        id: 'u8-twinkle',
+        title: 'Twinkle Twinkle Little Star',
+        text: 'Thumb on C. The first line stretches finger 5 up to A, then the hand settles back into C position.',
+        kidText: 'Twinkle, twinkle! Stretch your pinky up to A for the “little star” part.',
+        defaultMode: 'wait',
+        song: song(
+          'twinkle',
+          'Twinkle Twinkle Little Star',
+          88,
+          rh(
+            'C4/1 q C4/1 q G4/4 q G4/4 q | A4/5 q A4/5 q G4/4 h | F4/4 q F4/4 q E4/3 q E4/3 q | D4/2 q D4/2 q C4/1 h | G4/5 q G4/5 q F4/4 q F4/4 q | E4/3 q E4/3 q D4/2 h | G4/5 q G4/5 q F4/4 q F4/4 q | E4/3 q E4/3 q D4/2 h | C4/1 q C4/1 q G4/4 q G4/4 q | A4/5 q A4/5 q G4/4 h | F4/4 q F4/4 q E4/3 q E4/3 q | D4/2 q D4/2 q C4/1 h',
+          ),
+        ),
       }),
     ],
   },

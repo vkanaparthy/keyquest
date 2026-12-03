@@ -7,6 +7,7 @@ import type { CoachConfig } from '../../services/coach'
 import { displayRange } from '../../music/theory'
 import type { PlayMode, Song, SongStep } from '../../music/types'
 import { ResultsPanel } from './ResultsPanel'
+import { useAppStore } from '../../store/useAppStore'
 
 interface Props {
   step: SongStep
@@ -40,6 +41,9 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
   const [result, setResult] = useState<PlayResult | null>(null)
   const sessionRef = useRef<PlaySession | null>(null)
   const [, forceRender] = useState(0)
+  const latencyMs = useAppStore((s) => s.settings.latencyMs)
+  const latencyCalibrated = useAppStore((s) => s.settings.latencyCalibratedAt !== null)
+  const go = useAppStore((s) => s.go)
 
   const range = useMemo(() => displayRange(song.notes.map((n) => n.midi)), [song])
   const effectiveTempo = mode === 'perform' ? 1 : tempo
@@ -123,8 +127,10 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
   useNoteEvents((event) => {
     const session = sessionRef.current
     if (!session || phase !== 'playing') return
-    if (event.type === 'on') session.noteOn(event.midi, event.time)
-    else session.noteOff(event.midi, event.time)
+    // Remove the measured delay of this setup (Bluetooth MIDI, audio output) before judging timing.
+    const time = event.time - latencyMs
+    if (event.type === 'on') session.noteOn(event.midi, time)
+    else session.noteOff(event.midi, time)
   })
 
   const onFrame = useCallback((now: number) => {
@@ -195,6 +201,11 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
           </label>
         )}
         <div className="spacer" />
+        {!exercise && (
+          <button type="button" className="ghost" disabled={busy} onClick={() => go({ name: 'mr', stepId: step.id })} title="Play with notes falling onto your real piano (Meta Quest)">
+            🥽 Mixed reality
+          </button>
+        )}
         <button type="button" className="ghost" onClick={listen} disabled={phase === 'playing' || phase === 'paused'}>
           {phase === 'listening' ? '■ Stop' : '♪ Listen'}
         </button>
@@ -224,6 +235,11 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
             <p className="muted">
               Orange = right hand, blue = left hand. The number is the finger to use. Press <kbd>Space</kbd> or Start.
             </p>
+            {mode !== 'wait' && !latencyCalibrated && (
+              <p className="muted small calibrate-hint">
+                Timing feels off? <button type="button" className="link" onClick={() => go({ name: 'settings' })}>Calibrate your piano’s delay</button> in Settings (30 seconds).
+              </p>
+            )}
           </div>
         )}
         {phase === 'paused' && (

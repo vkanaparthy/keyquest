@@ -3,9 +3,11 @@
  *  - MIDI from the piano (Web MIDI: USB or Bluetooth MIDI paired in macOS Audio MIDI Setup)
  *  - the computer keyboard (A W S E D F T G Y H U J K …), handy for testing without the piano
  *  - clicks/taps on the on-screen keyboard
+ *  - "remote": the piano connected to another device (the Mac), relayed through the dev
+ *    server to this one (the headset). See pianoRelay() in vite.config.ts.
  */
 
-export type InputSource = 'midi' | 'computer' | 'screen'
+export type InputSource = 'midi' | 'computer' | 'screen' | 'remote'
 
 export interface NoteEvent {
   type: 'on' | 'off'
@@ -32,6 +34,12 @@ export interface InputState {
   error: string | null
   /** Bottom note of the computer-keyboard mapping ("A" key). */
   computerBase: number
+  /** Number of KeyQuest pages connected to the dev server (this one included). */
+  peers: number
+  /** True once a note relayed from another device has arrived. */
+  remoteSeen: boolean
+  /** Send this device's MIDI notes to the other connected pages. */
+  shareMidi: boolean
 }
 
 type NoteListener = (event: NoteEvent) => void
@@ -49,6 +57,9 @@ let state: InputState = {
   selectedId: null,
   error: null,
   computerBase: 60,
+  peers: 0,
+  remoteSeen: false,
+  shareMidi: true,
 }
 
 let access: MIDIAccess | null = null
@@ -115,9 +126,49 @@ function handleMessage(this: MIDIInput, message: MIDIMessageEvent): void {
   const time = message.timeStamp || performance.now()
   if (command === 0x90 && velocity > 0) {
     emitNote({ type: 'on', midi, velocity, source: 'midi', time })
+    relay('on', midi, velocity)
   } else if (command === 0x80 || (command === 0x90 && velocity === 0)) {
     emitNote({ type: 'off', midi, velocity: 0, source: 'midi', time })
+    relay('off', midi, 0)
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Relay between devices (dev server websocket)                       */
+/* ------------------------------------------------------------------ */
+
+interface RelayedNote {
+  type: 'on' | 'off'
+  midi: number
+  velocity: number
+}
+
+function relay(type: 'on' | 'off', midi: number, velocity: number): void {
+  if (!state.shareMidi || !import.meta.hot) return
+  import.meta.hot.send('keyquest:midi', { type, midi, velocity } satisfies RelayedNote)
+}
+
+export function setShareMidi(enabled: boolean): void {
+  if (state.shareMidi !== enabled) setState({ shareMidi: enabled })
+}
+
+let relayInstalled = false
+
+/** Listens for notes relayed from other devices and for the connected-page count. */
+export function installRelay(): void {
+  if (relayInstalled || !import.meta.hot) return
+  relayInstalled = true
+  const hot = import.meta.hot
+  hot.on('keyquest:midi', (data: RelayedNote) => {
+    if (!data || typeof data.midi !== 'number') return
+    if (!state.remoteSeen) setState({ remoteSeen: true })
+    // Use this device's clock: the sender's timestamps are on a different clock.
+    emitNote({ type: data.type, midi: data.midi, velocity: data.velocity, source: 'remote', time: performance.now() })
+  })
+  hot.on('keyquest:peers', (data: { count: number }) => {
+    if (typeof data?.count === 'number') setState({ peers: data.count })
+  })
+  hot.send('keyquest:hello', {})
 }
 
 function attachHandlers(): void {
@@ -157,10 +208,11 @@ export function selectMidiDevice(id: string | null): void {
 }
 
 export function selectedDeviceName(): string | null {
-  if (state.status !== 'ready') return null
+  if (state.status !== 'ready') return state.remoteSeen ? 'Piano via Mac' : null
   if (state.selectedId) return state.devices.find((d) => d.id === state.selectedId)?.name ?? null
   if (state.devices.length === 1) return state.devices[0].name
-  return state.devices.length > 1 ? 'All MIDI inputs' : null
+  if (state.devices.length > 1) return 'All MIDI inputs'
+  return state.remoteSeen ? 'Piano via Mac' : null
 }
 
 /* ------------------------------------------------------------------ */

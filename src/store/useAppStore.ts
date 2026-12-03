@@ -33,6 +33,7 @@ export type Screen =
   | { name: 'step'; stepId: string }
   | { name: 'settings' }
   | { name: 'free' }
+  | { name: 'mr'; stepId: string }
 
 export interface Settings {
   provider: Provider
@@ -43,6 +44,12 @@ export interface Settings {
   showNoteNames: boolean
   /** Synth for MIDI input too (off: the piano makes its own sound). */
   echoMidi: boolean
+  /** Measured delay (ms) between a metronome click and a key press landing in the app. */
+  latencyMs: number
+  /** When the latency was last calibrated (epoch ms), or null if never. */
+  latencyCalibratedAt: number | null
+  /** Relay this device's piano to the headset (or other open KeyQuest pages). */
+  shareMidi: boolean
 }
 
 export const AVATARS = ['🦊', '🐼', '🦁', '🐸', '🐙', '🦄', '🐧', '🐢', '🎩', '🌟', '🎸', '🚀']
@@ -106,6 +113,9 @@ export const useAppStore = create<AppState>()(
         synthVolume: 0.7,
         showNoteNames: true,
         echoMidi: false,
+        latencyMs: 0,
+        latencyCalibratedAt: null,
+        shareMidi: true,
       },
       screen: { name: 'profiles' },
 
@@ -177,6 +187,11 @@ export const useAppStore = create<AppState>()(
         streaks: s.streaks,
         settings: s.settings,
       }),
+      // Keep new settings' defaults when loading data saved by an older version.
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<AppState>
+        return { ...current, ...saved, settings: { ...current.settings, ...(saved.settings ?? {}) } }
+      },
       onRehydrateStorage: () => (state) => {
         // Start on the lesson map when a player is already selected.
         if (state?.activeProfileId && state.profiles.some((p) => p.id === state.activeProfileId)) {

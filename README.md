@@ -6,7 +6,15 @@ Built with Vite, React 19, TypeScript and Zustand. No accounts, no cloud: progre
 
 ## What's inside
 
-- **4 units, 21 steps**: Find your way → Fingers & hand position → Steady beat → First songs (Hot Cross Buns, Mary Had a Little Lamb, Ode to Joy, an echo song for both hands).
+- **8 units, 41 steps**:
+  1. Find your way
+  2. Fingers & hand position
+  3. Steady beat
+  4. First songs: Hot Cross Buns, Mary Had a Little Lamb, Ode to Joy
+  5. Hands together: melodies over bass notes
+  6. Rests & eighth notes, with Lightly Row
+  7. First chords: C, F and G, including left-hand chords under a melody
+  8. Beyond five fingers: thumb-under, the C major scale, Twinkle Twinkle Little Star
 - **Step types**: short lessons, key-finding games, finger-number drills, and songs on the piano roll.
 - **Three play modes** for every song:
   - **Wait**: the roll stops until you play the right key.
@@ -23,6 +31,7 @@ Built with Vite, React 19, TypeScript and Zustand. No accounts, no cloud: progre
   - **Kid mode**: bigger and rounder, with confetti, and the coach is "Coach Owl".
   - **Adult mode**: calmer, with more detail.
 - **Free play**: notes rise up as you play, and chords are named (C, Am, G7…).
+- **Mixed reality on Meta Quest**: notes fall onto your real NUVOLA-GX keys. The piano stays connected to the Mac, which relays your playing to the headset.
 - **Metronome** with a count-in, and **Listen** to hear a song before you play it.
 - **No piano needed for testing**: the computer keyboard plays notes (A W S E D F T G Y H U J K…, with Z/X to change octave), and you can click the on-screen keys.
 
@@ -32,10 +41,10 @@ Built with Vite, React 19, TypeScript and Zustand. No accounts, no cloud: progre
 cd ~/Desktop/code/AI/keyquest
 npm install
 cp .env.example .env       # set your MUSE / Ollama model names
-npm run dev                # opens http://localhost:5174 in your browser
+npm run dev                # opens https://localhost:5174 in your browser
 ```
 
-Use **Google Chrome**. Safari doesn't support Web MIDI. No HTTPS certificate is needed: `localhost` already counts as secure for Web MIDI. Chrome asks once for permission to use MIDI devices; click **Allow**.
+Use **Google Chrome**. Safari doesn't support Web MIDI. The dev server uses HTTPS (mkcert) because the Quest needs it for mixed reality. If you already installed the mkcert certificate authority for Pinboard XR, there's no password prompt. Chrome asks once for permission to use MIDI devices; click **Allow**.
 
 ### `.env`
 
@@ -65,7 +74,27 @@ curl http://127.0.0.1:11434/v1/models     # Ollama
 2. On the Mac, open **Audio MIDI Setup** → **Window → Show MIDI Studio** → click the **Bluetooth** icon in the toolbar → **Connect** next to the piano.
 3. In KeyQuest, open **Settings** → **Refresh**, and pick the piano if it isn't chosen automatically. The top-right pill turns green.
 
+### Timing calibration
+
+Bluetooth MIDI and audio output add a small delay, so without correction you can be marked "late" when you were on time. In **Settings → Timing calibration**, press **Start calibration**. After a 4-click count-in, tap any piano key along with the next 12 clicks. KeyQuest measures the median delay and subtracts it when scoring. It takes about 15 seconds; redo it if you switch between USB and Bluetooth. You can also adjust the correction with the slider.
+
 Press keys in **Settings** to test: the note name and velocity appear, and so does the range you've played. By default the app doesn't add its own sound for the real piano, since the NUVOLA-GX makes its own. There's a toggle if you want it.
+
+## Mixed reality (Meta Quest 3 / 3S)
+
+Notes fall onto your **real** piano keys, keys glow in the hand color just before you play them, and they flash green or red when you do. A floating panel beside the keyboard has the controls, the score and the coach.
+
+1. **On the Mac:** run `npm run dev` and keep KeyQuest open in Chrome at `https://localhost:5174`, with the piano connected (USB or Bluetooth). This tab relays every note to the headset. **Settings → Piano** shows "Share this piano with the headset" and how many KeyQuest pages are connected.
+2. **On the Quest:** open **Meta Quest Browser** at `https://<Mac IP>:5174` (find the IP with `ipconfig getifaddr en0`). Choose **Advanced → Proceed** on the certificate warning, once. Keep both devices on the same Wi-Fi.
+3. Pick a song step, then press **🥽 Mixed reality** → **Enter mixed reality**.
+4. **Line up with the piano**: put the controllers down so hand tracking takes over. With one index finger, press the **lowest white key** on the far left, then the **highest white key** on the far right. KeyQuest reads your fingertip position at each press and fits the overlay to your keys. Use **Adjust overlay** for millimetre nudges if it's slightly off.
+5. Choose Wait / Practice / Perform on the panel and press **Start**. Poke the buttons with a fingertip, or pinch from a distance.
+
+Tips:
+- Calibrate the timing **in the headset** (Settings → Timing calibration in Quest Browser), because the Wi-Fi relay adds a little delay.
+- No piano nearby? **Stand-in keyboard** on the calibration panel draws virtual keys in front of you.
+- On the Mac, **Preview on this screen** shows the scene with a stand-in keyboard. **Enter mixed reality (emulator)** starts Meta's Quest emulator at `https://localhost:5174`.
+- The relay works only with `npm run dev`, not with a production build.
 
 ## Adding songs
 
@@ -74,13 +103,15 @@ Lessons live in `src/content/lessons.ts`. Melodies use a short text notation:
 ```ts
 rh('E4 q D4 q C4 h | E4 q D4 q C4 h')   // right hand, C position (finger numbers added automatically)
 lh('C3 q G3 q C3 h', 4)                 // left hand, starting at beat 4
+rh('C4/1 q D4/2 q E4/3 q F4/1 q')       // explicit finger numbers (thumb-under, stretches)
+rh('C4+E4+G4 h B3/1+D4/2+G4/5 h')       // chords: notes joined with +
 // durations: w=4 beats, dh=3, h=2, dq=1.5, q=1, e=0.5 ; r = rest ; | is only for readability
 ```
 
 ## Project structure
 
 ```
-vite.config.ts                    dev server (port 5174) + /api/muse and /api/ollama proxies
+vite.config.ts                    HTTPS dev server (port 5174), /api/muse + /api/ollama proxies, piano relay
 src/content/lessons.ts            units, steps, songs, melody notation
 src/engine/playSession.ts         wait / practice / perform engine and scoring
 src/services/input.ts             Web MIDI, computer keyboard and on-screen keys as one input bus
@@ -89,7 +120,9 @@ src/services/coach.ts             AI debrief + exercise generator, with built-in
 src/services/localAiClient.ts     OpenAI-compatible client (MUSE / Ollama)
 src/store/useAppStore.ts          profiles, progress, streaks, settings (saved in localStorage)
 src/components/KeyboardCanvas.tsx piano roll + keyboard canvas
+src/components/LatencyCalibration.tsx  tap-along timing calibration
 src/screens/                      profiles, lesson map, steps, settings, free play
+src/mr/                           mixed reality: calibration, key glows, falling notes, floating panel, Quest emulator
 ```
 
 Scripts: `npm run dev`, `npm run build`, `npm run preview`, `npm run typecheck`.

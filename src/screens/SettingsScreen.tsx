@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { TopBar } from '../components/Chrome'
+import { LatencyCalibration } from '../components/LatencyCalibration'
 import { useInputState, useNoteEvents } from '../hooks'
 import { audioSettings, click, unlockAudio } from '../services/audio'
 import { COMPUTER_KEYMAP, connectMidi, selectMidiDevice, setComputerBase } from '../services/input'
@@ -106,6 +107,16 @@ export function SettingsScreen() {
               </span>
             )}
           </div>
+          <div className="relay-box">
+            <label className="toggle">
+              <input type="checkbox" checked={settings.shareMidi} onChange={(e) => updateSettings({ shareMidi: e.target.checked })} />
+              Share this piano with the headset (and other open KeyQuest pages)
+            </label>
+            <span className="muted small">
+              {input.peers > 1 ? `${input.peers} KeyQuest pages connected to this Mac.` : 'No other KeyQuest page is connected right now.'}
+              {input.remoteSeen ? ' Receiving notes from a piano on another device ✓' : ''}
+            </span>
+          </div>
           <details>
             <summary>How to connect the NUVOLA-GX</summary>
             <ol className="help">
@@ -120,6 +131,11 @@ export function SettingsScreen() {
               <li>Use Google Chrome. Safari doesn’t support Web MIDI.</li>
             </ol>
           </details>
+        </section>
+
+        <section className="card" id="calibration">
+          <h2>⏱ Timing calibration</h2>
+          <LatencyCalibration />
         </section>
 
         <section className="card">
