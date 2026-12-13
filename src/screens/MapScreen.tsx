@@ -1,5 +1,5 @@
 import { TopBar, Stars } from '../components/Chrome'
-import { UNITS, findStep } from '../content/lessons'
+import { ALL_STEPS, UNITS, findStep } from '../content/lessons'
 import type { Step } from '../music/types'
 import { isUnlocked, nextUpStepId, totalStars, useActiveProfile, useAppStore, useMyProgress } from '../store/useAppStore'
 
@@ -17,6 +17,10 @@ export function MapScreen() {
   const next = findStep(nextId)
   const stars = totalStars(progress)
   const maxStars = UNITS.reduce((n, u) => n + u.steps.length * 3, 0)
+  // Mixed reality plays song steps. Open the furthest song the player has unlocked, or the
+  // first song if none is unlocked yet, so MR is reachable from the start.
+  const songs = ALL_STEPS.filter((e) => e.step.kind === 'song')
+  const mrStep = [...songs].reverse().find((e) => isUnlocked(e.step.id, progress)) ?? songs[0]
 
   return (
     <div className="screen map">
@@ -34,6 +38,16 @@ export function MapScreen() {
         <span className="chip" title="Days in a row you practised">
           🔥 {streak?.days ?? 0} day{streak?.days === 1 ? '' : 's'}
         </span>
+        {mrStep && (
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => go({ name: 'mr', stepId: mrStep.step.id })}
+            title={`Play “${mrStep.step.title}” with notes falling onto your real piano (Meta Quest)`}
+          >
+            🥽 Mixed reality
+          </button>
+        )}
         <button type="button" className="ghost" onClick={() => go({ name: 'free' })}>
           Free play
         </button>

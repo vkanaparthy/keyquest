@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useInputState } from '../hooks'
-import { selectedDeviceName } from '../services/input'
+import { RELAY_AVAILABLE, selectedDeviceName } from '../services/input'
 import { noteName } from '../music/theory'
 import { useAppStore } from '../store/useAppStore'
 
@@ -28,7 +28,7 @@ export function MidiPill() {
   } else if (input.status === 'unsupported') text = 'Web MIDI not supported: use Chrome'
   else if (input.status === 'denied') text = 'MIDI blocked'
   else if (input.status === 'requesting') text = 'Connecting…'
-  const sharing = name && input.status === 'ready' && input.devices.length > 0 && input.shareMidi && input.peers > 1
+  const sharing = RELAY_AVAILABLE && name && input.status === 'ready' && input.devices.length > 0 && input.shareMidi && input.peers > 1
   return (
     <button type="button" className={`pill pill-${tone}`} onClick={() => go({ name: 'settings' })} title="MIDI settings">
       <span className="dot" />

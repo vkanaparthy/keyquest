@@ -1,6 +1,6 @@
 # KeyQuest
 
-Beginner piano lessons for your **Roland NUVOLA-GX** (or any MIDI keyboard), for kids and adults. Notes fall onto an on-screen keyboard (a "piano roll"), the app hears what you play through **Web MIDI**, scores it, and a coach running on your Mac (**MUSE** or **Ollama**) gives friendly feedback and writes practice exercises.
+Beginner piano lessons for your **Roland NUVOLA-GX** (or any MIDI keyboard), for kids and adults. Notes fall onto an on-screen keyboard (a "piano roll"), the app hears what you play through **Web MIDI**, scores it, and a coach gives friendly feedback and writes practice exercises: a local model on your computer (**MUSE** or **Ollama**) during development, built-in tips otherwise.
 
 Built with Vite, React 19, TypeScript and Zustand. No accounts, no cloud: progress is saved in the browser.
 
@@ -31,14 +31,14 @@ Built with Vite, React 19, TypeScript and Zustand. No accounts, no cloud: progre
   - **Kid mode**: bigger and rounder, with confetti, and the coach is "Coach Owl".
   - **Adult mode**: calmer, with more detail.
 - **Free play**: notes rise up as you play, and chords are named (C, Am, G7…).
-- **Mixed reality on Meta Quest**: notes fall onto your real NUVOLA-GX keys. The piano stays connected to the Mac, which relays your playing to the headset.
+- **Mixed reality on Meta Quest**: notes fall onto your real piano keys. Plug the piano into the headset's USB-C port: no computer needed. Works offline once loaded.
 - **Metronome** with a count-in, and **Listen** to hear a song before you play it.
 - **No piano needed for testing**: the computer keyboard plays notes (A W S E D F T G Y H U J K…, with Z/X to change octave), and you can click the on-screen keys.
 
 ## Setup (macOS)
 
 ```bash
-cd ~/Desktop/code/AI/keyquest
+cd ~/Desktop/code/AI/keyquest-webxr
 npm install
 cp .env.example .env       # set your MUSE / Ollama model names
 npm run dev                # opens https://localhost:5174 in your browser
@@ -67,7 +67,7 @@ curl http://127.0.0.1:11434/v1/models     # Ollama
 
 ## Connecting the NUVOLA-GX
 
-**USB**: if your piano has a USB *computer* port (USB-B or USB-C), connect it to the Mac and press **Refresh** in Settings.
+**USB**: if your piano has a USB *computer* port (USB-B or USB-C), connect it to the Quest's USB-C port (or to your computer) and press **Refresh** in Settings.
 
 **Bluetooth MIDI**:
 1. Close the Roland Piano App on your phone or tablet. The piano's Bluetooth MIDI connects to one device at a time.
@@ -84,17 +84,34 @@ Press keys in **Settings** to test: the note name and velocity appear, and so do
 
 Notes fall onto your **real** piano keys, keys glow in the hand color just before you play them, and they flash green or red when you do. A floating panel beside the keyboard has the controls, the score and the coach.
 
-1. **On the Mac:** run `npm run dev` and keep KeyQuest open in Chrome at `https://localhost:5174`, with the piano connected (USB or Bluetooth). This tab relays every note to the headset. **Settings → Piano** shows "Share this piano with the headset" and how many KeyQuest pages are connected.
-2. **On the Quest:** open **Meta Quest Browser** at `https://<Mac IP>:5174` (find the IP with `ipconfig getifaddr en0`). Choose **Advanced → Proceed** on the certificate warning, once. Keep both devices on the same Wi-Fi.
-3. Pick a song step, then press **🥽 Mixed reality** → **Enter mixed reality**.
-4. **Line up with the piano**: put the controllers down so hand tracking takes over. With one index finger, press the **lowest white key** on the far left, then the **highest white key** on the far right. KeyQuest reads your fingertip position at each press and fits the overlay to your keys. Use **Adjust overlay** for millimetre nudges if it's slightly off.
-5. Choose Wait / Practice / Perform on the panel and press **Start**. Poke the buttons with a fingertip, or pinch from a distance.
+1. **Plug in the piano:** connect its USB computer port to the Quest's USB-C port. Allow MIDI access when Quest Browser asks. To keep the headset charging while you play, use a USB-C hub with power pass-through (check that MIDI still works through it).
+2. Open KeyQuest in **Meta Quest Browser** (or the installed app), pick a song step, then press **🥽 Mixed reality** → **Enter mixed reality**.
+3. **Line up with the piano**: put the controllers down so hand tracking takes over. With one index finger, press the **lowest white key** on the far left, then the **highest white key** on the far right. KeyQuest reads your fingertip position at each press and fits the overlay to your keys. Use **Adjust overlay** for millimetre nudges if it's slightly off.
+4. Choose Wait / Practice / Perform on the panel and press **Start**. Poke the buttons with a fingertip, or pinch from a distance.
 
 Tips:
-- Calibrate the timing **in the headset** (Settings → Timing calibration in Quest Browser), because the Wi-Fi relay adds a little delay.
+- Calibrate the timing **in the headset** (Settings → Timing calibration in Quest Browser).
 - No piano nearby? **Stand-in keyboard** on the calibration panel draws virtual keys in front of you.
-- On the Mac, **Preview on this screen** shows the scene with a stand-in keyboard. **Enter mixed reality (emulator)** starts Meta's Quest emulator at `https://localhost:5174`.
-- The relay works only with `npm run dev`, not with a production build.
+- On a computer, **Preview on this screen** shows the scene with a stand-in keyboard. **Enter mixed reality (emulator)** starts Meta's Quest emulator at `https://localhost:5174`.
+- Bluetooth MIDI pianos connecting straight to the headset are untested; USB is the supported path.
+
+### Developing with the piano on your computer (dev only)
+
+Under `npm run dev` only, a page with the piano connected relays every note to the other KeyQuest pages through the dev server, so you can keep the piano on your computer while testing in the headset:
+
+1. Keep KeyQuest open at `https://localhost:5174` on the computer with the piano connected. **Settings → Piano** shows "Share this piano with the headset" and how many pages are connected.
+2. On the Quest, open `https://<computer IP>:5174` (on a Mac: `ipconfig getifaddr en0`). Choose **Advanced → Proceed** on the certificate warning, once. Keep both devices on the same Wi-Fi.
+
+The relay adds Wi-Fi delay and jitter, so timing scores are less precise than with the piano plugged into the headset. Production builds don't include it.
+
+## Production build and offline use
+
+```bash
+npm run build      # writes dist/: the app, manifest.webmanifest, icons and sw.js
+npm run preview    # serves dist/ at https://localhost:5174 to try it
+```
+
+Host `dist/` on any static HTTPS server. The build includes a web app manifest (for installing and for Bubblewrap packaging) and a service worker generated in `vite.config.ts`. The service worker caches the app (about 1.4 MB; the desktop-only Quest emulator is left out), so after the first load KeyQuest starts and plays with no network. Pages load network-first, so a new release shows up the next time the headset is online. The AI coach needs the local model servers and the dev proxy, so in a production build it falls back to the built-in tips.
 
 ## Adding songs
 
@@ -111,7 +128,8 @@ rh('C4+E4+G4 h B3/1+D4/2+G4/5 h')       // chords: notes joined with +
 ## Project structure
 
 ```
-vite.config.ts                    HTTPS dev server (port 5174), /api/muse + /api/ollama proxies, piano relay
+vite.config.ts                    HTTPS dev server (port 5174), /api/muse + /api/ollama proxies, dev-only piano relay, offline service worker
+public/                           web app manifest and icons
 src/content/lessons.ts            units, steps, songs, melody notation
 src/engine/playSession.ts         wait / practice / perform engine and scoring
 src/services/input.ts             Web MIDI, computer keyboard and on-screen keys as one input bus

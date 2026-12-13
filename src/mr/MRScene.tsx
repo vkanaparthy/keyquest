@@ -15,11 +15,13 @@ import type { Hand, PlayMode, SongStep } from '../music/types'
 import { useAppStore } from '../store/useAppStore'
 import { Button3D } from './Button3D'
 import { useCardTexture } from './canvasTexture'
-import { KEY, frameFromPresses, frameInFrontOf, frameTransform, keyCenterX, keyWidth, type KeyboardFrame } from './keyboardFrame'
-import { handTips, headPose, useMRStore } from './mrStore'
+import { KEY, frameFromPresses, frameInFrontOf, frameTransform, keyCenterX, keyWidth, whitesBelow, type KeyboardFrame } from './keyboardFrame'
+import { handTips, headPose, recordTips, tipHistory, useMRStore } from './mrStore'
+import { RELAY_AVAILABLE, type NoteEvent } from '../services/input'
 
 /** Decorative meshes ignore pointers (fingers and rays pass straight through them). */
 const NO_RAYCAST = () => null
+const ORIGIN = new Vector3(0, 0, 0)
 
 const HAND_COLORS: Record<Hand, string> = { R: '#ff9f43', L: '#4aa8ff' }
 const GOOD = '#3ddc97'
@@ -55,18 +57,69 @@ function Trackers() {
     }
     handTips.left = left
     handTips.right = right
-    if (left || right) handTips.updated = performance.now()
+    const now = performance.now()
+    if (left || right) {
+      handTips.updated = now
+      recordTips(now, left, right)
+    }
   })
   return null
 }
 
-/** The fingertip that is pressing a key: the lower of the two tracked index fingertips. */
-function pressingTip(): Vector3 | null {
-  if (performance.now() - handTips.updated > 400) return null
-  const tips = [handTips.left, handTips.right].filter((t): t is Vector3 => t !== null)
-  if (tips.length === 0) return null
-  return tips.reduce((a, b) => (b.y < a.y ? b : a)).clone()
+/**
+ * Where each hand's index fingertip was when the key went down.
+ *
+ * The note can arrive well after the press: Bluetooth MIDI adds delay, and in development the
+ * Wi-Fi relay stamps notes with their arrival time. So look back through the recent tip history
+ * (longer for relayed notes) and, for each tracked hand, take its lowest point (the key bottoming
+ * out) and how far it travelled down. The caller decides which hand pressed.
+ */
+const LOOKBACK_LOCAL_MS = 250
+const LOOKBACK_REMOTE_MS = 600
+const MIN_PRESS_TRAVEL = 0.006
+
+interface PressCandidate {
+  position: Vector3
+  travel: number
+  pressing: boolean
 }
+
+function pressCandidates(event: NoteEvent): PressCandidate[] {
+  const now = performance.now()
+  if (now - handTips.updated > 400) return []
+  const remote = event.source === 'remote'
+  // Local MIDI timestamps are accurate; relayed ones are the arrival time.
+  const end = remote ? now : Math.min(now, event.time + 40)
+  const start = end - (remote ? LOOKBACK_REMOTE_MS : LOOKBACK_LOCAL_MS)
+  const out: PressCandidate[] = []
+  for (const hand of ['left', 'right'] as const) {
+    let lowest: Vector3 | null = null
+    let highestY = -Infinity
+    for (const sample of tipHistory) {
+      if (sample.t < start || sample.t > end) continue
+      const p = sample[hand]
+      if (!p) continue
+      if (!lowest || p.y < lowest.y) lowest = p
+      if (p.y > highestY) highestY = p.y
+    }
+    if (!lowest) continue
+    const travel = highestY - lowest.y
+    out.push({ position: lowest.clone(), travel, pressing: travel >= MIN_PRESS_TRAVEL })
+  }
+  // Prefer hands that actually moved down; if none did (a slow, held press), keep them all.
+  const pressing = out.filter((c) => c.pressing)
+  return pressing.length ? pressing : out
+}
+
+/** The player's right, flat on the floor, from the current head direction. */
+function headRight(): Vector3 {
+  const f = headPose.forward
+  const r = new Vector3(-f.z, 0, f.x)
+  return r.lengthSq() < 1e-6 ? new Vector3(1, 0, 0) : r.normalize()
+}
+
+/** Typical white-key width, used to predict where the second press should be. */
+const TYPICAL_WHITE_M = 0.0235
 
 /* ------------------------------------------------------------------ */
 /* Calibration                                                        */
@@ -78,6 +131,12 @@ function CalibrationListener() {
   const setLow = useMRStore((s) => s.setLow)
   const setFrame = useMRStore((s) => s.setFrame)
   const setNote = useMRStore((s) => s.setCalibrationNote)
+  const restart = useMRStore((s) => s.restartCalibration)
+
+  const startOver = (why: string) => {
+    restart()
+    setNote(`${why} Let’s start again: press and hold the lowest white key.`)
+  }
 
   useNoteEvents((event) => {
     if (event.type !== 'on' || phase === 'ready') return
@@ -85,13 +144,16 @@ function CalibrationListener() {
       setNote(`That was ${noteName(event.midi)}, a black key. Please press a white key.`)
       return
     }
-    const tip = pressingTip()
-    if (!tip) {
+    const candidates = pressCandidates(event)
+    if (candidates.length === 0) {
       setNote('I can’t see your hands. Put the controllers down so hand tracking takes over, then press the key again.')
       return
     }
+    const right = headRight()
     if (phase === 'low') {
-      setLow({ position: tip, midi: event.midi })
+      // The lowest key is at the far left: take the leftmost pressing fingertip.
+      const pick = candidates.reduce((a, b) => (b.position.dot(right) < a.position.dot(right) ? b : a))
+      setLow({ position: pick.position, midi: event.midi })
       return
     }
     if (!low) return
@@ -99,20 +161,86 @@ function CalibrationListener() {
       setNote(`That key (${noteName(event.midi)}) is not to the right of ${noteName(low.midi)}. Press a key far to the right.`)
       return
     }
-    const result = frameFromPresses(low, { position: tip, midi: event.midi })
+    // Take the fingertip whose distance from the first press best matches the expected span.
+    const whites = whitesBelow(event.midi) - whitesBelow(low.midi)
+    const expected = whites * TYPICAL_WHITE_M
+    const flatDistance = (p: Vector3) => Math.hypot(p.x - low.position.x, p.z - low.position.z)
+    const pick = candidates.reduce((a, b) =>
+      Math.abs(flatDistance(b.position) - expected) < Math.abs(flatDistance(a.position) - expected) ? b : a,
+    )
+    if (Math.abs(pick.position.y - low.position.y) > 0.04) {
+      startOver('The two presses were at very different heights, so hand tracking probably slipped.')
+      return
+    }
+    const result = frameFromPresses(low, { position: pick.position, midi: event.midi })
     if (!result) {
       setNote('Those keys are too close together. Press a white key at least an octave further right.')
       return
     }
-    setFrame(
-      result.frame,
-      result.plausible
-        ? `Calibrated: white keys measured ${result.whiteWidthMm} mm wide.`
-        : `White keys measured ${result.whiteWidthMm} mm (expected about 23 mm). If the glow doesn’t line up, recalibrate.`,
-    )
+    // The keyboard must run left to right as you face it; otherwise a press was mis-read.
+    // (Generous: you may be turned toward the right end while pressing it.)
+    const facing = new Vector3(...result.frame.right).dot(right)
+    if (facing < 0.25) {
+      startOver('That came out backwards or at a steep angle.')
+      return
+    }
+    if (!result.plausible) {
+      startOver(`White keys measured ${result.whiteWidthMm} mm, but real ones are about 23 mm.`)
+      return
+    }
+    setFrame(result.frame, `Lined up: white keys measured ${result.whiteWidthMm} mm. Use Adjust overlay for small fixes.`)
   })
 
   return null
+}
+
+/**
+ * Keeps its children (the calibration panel) in front of the player, facing them. It waits for
+ * a real head pose before placing anything, then follows lazily: it stays put while you look at
+ * it and glides back in front of you only when it drifts well out of view.
+ */
+function FollowHead({ children }: { children: React.ReactNode }) {
+  const ref = useRef<Group>(null)
+  const frames = useRef(0)
+  const following = useRef(true)
+  const v = useMemo(() => ({ head: new Vector3(), fwd: new Vector3(), target: new Vector3(), to: new Vector3() }), [])
+  useFrame((state, delta) => {
+    const group = ref.current
+    if (!group) return
+    frames.current += 1
+    // The first frames of a session can still carry the 2D page's camera.
+    if (frames.current < 4) return
+    state.camera.getWorldPosition(v.head)
+    state.camera.getWorldDirection(v.fwd)
+    v.fwd.y = 0
+    if (v.fwd.lengthSq() < 1e-4) return
+    v.fwd.normalize()
+    v.target.copy(v.head).addScaledVector(v.fwd, 0.6)
+    v.target.y = v.head.y - 0.25
+    if (!group.visible) {
+      group.position.copy(v.target)
+      group.visible = true
+    } else {
+      v.to.copy(group.position).sub(v.head).setY(0)
+      const dist = v.to.length()
+      const offAxis = dist > 1e-3 ? v.to.normalize().angleTo(v.fwd) : Math.PI
+      if (offAxis > 0.75 || dist < 0.35 || dist > 1.0) following.current = true
+      if (following.current) {
+        group.position.lerp(v.target, 1 - Math.exp(-delta * 5))
+        if (group.position.distanceTo(v.target) < 0.03) following.current = false
+      }
+    }
+    // Always turn to face the player, so the panel can never show its back.
+    const yaw = Math.atan2(v.head.x - group.position.x, v.head.z - group.position.z)
+    let diff = yaw - group.rotation.y
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff))
+    group.rotation.set(0, group.rotation.y + diff * (1 - Math.exp(-delta * 8)), 0)
+  })
+  return (
+    <group ref={ref} visible={false}>
+      {children}
+    </group>
+  )
 }
 
 function TipMarkers() {
@@ -514,12 +642,12 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
 
   const phaseCal = useMRStore((s) => s.phase)
   const frame = useMRStore((s) => s.frame)
-  const saved = useMRStore((s) => s.saved)
   const low = useMRStore((s) => s.low)
   const calibrationNote = useMRStore((s) => s.calibrationNote)
   const setFrame = useMRStore((s) => s.setFrame)
   const restartCalibration = useMRStore((s) => s.restartCalibration)
   const nudge = useMRStore((s) => s.nudge)
+  const turn = useMRStore((s) => s.turn)
 
   const [mode, setMode] = useState<PlayMode>(step?.defaultMode ?? 'wait')
   const [tempo, setTempo] = useState(mode === 'practice' ? 0.7 : 1)
@@ -603,19 +731,10 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
     else s.noteOff(event.midi, time)
   })
 
-  // Where the panel goes: in front of the user while calibrating, beside the song once placed.
-  const calibrationAnchor = useRef<{ position: Vector3; rotationY: number } | null>(null)
-  if (phaseCal !== 'ready' && !calibrationAnchor.current) {
-    const fwd = headPose.forward.clone().setY(0)
-    if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1)
-    fwd.normalize()
-    const position = headPose.position.clone().addScaledVector(fwd, 0.55).add(new Vector3(0, -0.2, 0))
-    calibrationAnchor.current = { position, rotationY: Math.atan2(-fwd.x, -fwd.z) }
-  }
-  if (phaseCal === 'ready') calibrationAnchor.current = null
-
+  // Where the panel goes once the keyboard is placed: beside the song, facing the player.
+  // (While calibrating it follows the player instead: see FollowHead.)
   const panelPlacement = useMemo(() => {
-    if (!frame) return calibrationAnchor.current ?? { position: new Vector3(0, 1.2, -0.6), rotationY: 0 }
+    if (!frame) return { position: new Vector3(0, 1.2, -0.6), rotationY: 0 }
     const { position, quaternion } = frameTransform(frame)
     const lo = songRange ? songRange[0] : 60
     const localX = keyCenterX(frame, lo) - PANEL_W / 2 - 0.06
@@ -640,13 +759,14 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
     title = phaseCal === 'low' ? 'Line up with your piano (1 of 2)' : 'Line up with your piano (2 of 2)'
     body =
       phaseCal === 'low'
-        ? 'With ONE index finger, press the lowest white key on the far left of your piano. Keep your other hand off the keys. (Hand tracking: put the controllers down.)'
-        : `Got ${low ? noteName(low.midi) : 'it'}! Now press the highest white key on the far right with one index finger.`
+        ? 'With ONE index finger, press and hold the lowest white key on the far left of your piano for a moment. Keep your other hand still and off the keys. (Hand tracking: put the controllers down.)'
+        : `Got ${low ? noteName(low.midi) : 'it'}! Now press and hold the highest white key on the far right with one index finger.`
     if (calibrationNote) body += `\n\n${calibrationNote}`
-    status = 'Your piano must be connected to the Mac with KeyQuest open there.'
+    status = RELAY_AVAILABLE
+      ? 'Piano: plugged into the headset, or relayed from your computer (dev).'
+      : 'Your piano must be plugged into the headset (USB-C) for calibration.'
     rows = [
       [
-        ...(saved ? [{ label: 'Use last placement', onClick: () => setFrame(saved, 'Using the placement from last time.') }] : []),
         {
           label: 'Stand-in keyboard',
           onClick: () => setFrame(frameInFrontOf(headPose.position, headPose.forward), 'Stand-in keyboard (not lined up with a real piano).'),
@@ -678,7 +798,9 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
         ? 'Paused. Press Resume when you’re ready.'
         : phase === 'playing'
           ? `${mode === 'wait' ? 'The music waits for each note.' : 'Keep going, even after a slip!'}`
-          : `${kid && step.kidText ? step.kidText : step.text}\n\nOrange = right hand, blue = left hand. Notes fall onto your keys; the number is the finger.`
+          : showNudge
+            ? 'Adjust: first line up the LEFT end with ◀ ▶, Closer and Farther. Then use ↺ ↻ to swing the right end onto its keys, and ▲ ▼ for height.'
+            : `${kid && step.kidText ? step.kidText : step.text}\n\nOrange = right hand, blue = left hand. Notes fall onto your keys; the number is the finger.`
     if (calibrationNote && phase === 'idle') status = calibrationNote
     rows =
       phase === 'idle'
@@ -701,10 +823,14 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
                   [
                     { label: '◀ 2mm', onClick: () => nudge(0, -0.002) },
                     { label: '2mm ▶', onClick: () => nudge(0, 0.002) },
-                    { label: '▲ up', onClick: () => nudge(1, 0.002) },
-                    { label: '▼ down', onClick: () => nudge(1, -0.002) },
                     { label: 'Closer', onClick: () => nudge(2, 0.004) },
                     { label: 'Farther', onClick: () => nudge(2, -0.004) },
+                  ],
+                  [
+                    { label: '▲ up', onClick: () => nudge(1, 0.002) },
+                    { label: '▼ down', onClick: () => nudge(1, -0.002) },
+                    { label: '↺ turn', onClick: () => turn(0.004) },
+                    { label: '↻ turn', onClick: () => turn(-0.004) },
                   ],
                 ]
               : []),
@@ -719,7 +845,13 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
       <CalibrationListener />
       <TipMarkers />
       {frame && phaseCal === 'ready' && <KeyboardOverlay frame={frame} sessionRef={sessionRef} songRange={songRange} />}
-      <Panel title={title} status={status} body={body} rows={rows} position={panelPlacement.position} rotationY={panelPlacement.rotationY} />
+      {phaseCal !== 'ready' ? (
+        <FollowHead>
+          <Panel title={title} status={status} body={body} rows={rows} position={ORIGIN} rotationY={0} />
+        </FollowHead>
+      ) : (
+        <Panel title={title} status={status} body={body} rows={rows} position={panelPlacement.position} rotationY={panelPlacement.rotationY} />
+      )}
     </>
   )
 }
