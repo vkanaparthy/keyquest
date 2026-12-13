@@ -14,6 +14,8 @@ interface Props {
   onRetry: () => void
   onNext: (() => void) | null
   nextUnlocked: boolean
+  /** Label of the next button (default "Next step →"). */
+  nextLabel?: string
   onSwitchMode: (mode: PlayMode) => void
   onExercise: (song: Song, note?: string) => void
 }
@@ -25,7 +27,7 @@ function headline(stars: number, kid: boolean): string {
   return kid ? 'Let’s try again!' : 'Keep practising'
 }
 
-export function ResultsPanel({ result, song, coach, kid, isExercise, onRetry, onNext, nextUnlocked, onSwitchMode, onExercise }: Props) {
+export function ResultsPanel({ result, song, coach, kid, isExercise, onRetry, onNext, nextUnlocked, nextLabel = 'Next step →', onSwitchMode, onExercise }: Props) {
   const [reply, setReply] = useState<CoachReply | null>(null)
   const [making, setMaking] = useState(false)
 
@@ -121,7 +123,7 @@ export function ResultsPanel({ result, song, coach, kid, isExercise, onRetry, on
         </button>
         {onNext && !isExercise && (
           <button type="button" className="primary big" onClick={onNext} disabled={!nextUnlocked}>
-            Next step →
+            {nextLabel}
           </button>
         )}
       </div>

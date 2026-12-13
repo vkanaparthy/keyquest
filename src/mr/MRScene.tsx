@@ -4,6 +4,7 @@ import { RoundedBox } from '@react-three/drei'
 import { useXR } from '@react-three/xr'
 import { CanvasTexture, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector3 } from 'three'
 import { findStep, nextStepId } from '../content/lessons'
+import { newReadingStepId, parseReadingStepId } from '../core/drills/reading'
 import { PlaySession, type PlayResult } from '../engine/playSession'
 import { useNoteEvents } from '../hooks'
 import { celebrate, click, unlockAudio } from '../services/audio'
@@ -782,9 +783,11 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
     }`
     const next = nextStepId(stepId)
     const nextEntry = next ? findStep(next) : undefined
+    const drill = parseReadingStepId(stepId)
     rows = [
       [
         { label: '↻ Again', onClick: start, primary: true },
+        ...(drill ? [{ label: 'New drill →', onClick: () => go({ name: 'mr', stepId: newReadingStepId(drill.level) }) }] : []),
         ...(nextEntry?.step.kind === 'song' && result.stars >= 2
           ? [{ label: 'Next song →', onClick: () => go({ name: 'mr', stepId: next! }) }]
           : []),

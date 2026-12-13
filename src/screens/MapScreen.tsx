@@ -1,5 +1,6 @@
 import { TopBar, Stars } from '../components/Chrome'
 import { ALL_STEPS, UNITS, findStep } from '../content/lessons'
+import { READING_LEVELS, isReadingLevelUnlocked, newReadingStepId, readingProgressKey } from '../core/drills/reading'
 import type { Step } from '../music/types'
 import { isUnlocked, nextUpStepId, totalStars, useActiveProfile, useAppStore, useMyProgress } from '../store/useAppStore'
 
@@ -69,6 +70,43 @@ export function MapScreen() {
             <span className="continue-go">Start →</span>
           </button>
         )}
+
+        <section className="unit reading-track">
+          <div className="unit-head">
+            <span className="unit-emoji">📖</span>
+            <div>
+              <h2>
+                <span className="muted">Track</span> {kid ? 'Note reading' : 'Reading'}
+              </h2>
+              <p className="muted small">Sight-reading drills, made fresh every time. 2 stars opens the next level.</p>
+            </div>
+            <span className="chip">
+              ★ {READING_LEVELS.reduce((n, l) => n + (progress[readingProgressKey(l.id)]?.stars ?? 0), 0)} / {READING_LEVELS.length * 3}
+            </span>
+          </div>
+          <div className="step-row">
+            {READING_LEVELS.map((level) => {
+              const unlocked = isReadingLevelUnlocked(level.id, progress)
+              const p = progress[readingProgressKey(level.id)]
+              return (
+                <button
+                  key={level.id}
+                  type="button"
+                  className={`step-tile ${unlocked ? '' : 'locked'}`}
+                  disabled={!unlocked}
+                  onClick={() => go({ name: 'step', stepId: newReadingStepId(level.id) })}
+                  title={level.summary}
+                >
+                  <span className="step-num">{level.id}</span>
+                  <span className="step-icon">{unlocked ? '📖' : '🔒'}</span>
+                  <span className="step-title">{level.title}</span>
+                  <span className="muted small">Drill</span>
+                  <Stars count={p?.stars ?? 0} size="sm" />
+                </button>
+              )
+            })}
+          </div>
+        </section>
 
         {UNITS.map((unit) => {
           const unitStars = unit.steps.reduce((n, s) => n + (progress[s.id]?.stars ?? 0), 0)

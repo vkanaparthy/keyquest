@@ -17,6 +17,7 @@ interface Props {
   onComplete: (stars: number, accuracy: number) => void
   onNext: (() => void) | null
   nextUnlocked: boolean
+  nextLabel?: string
 }
 
 type Phase = 'idle' | 'playing' | 'paused' | 'listening' | 'done'
@@ -31,7 +32,7 @@ function defaultTempo(mode: PlayMode): number {
   return mode === 'practice' ? 0.7 : 1
 }
 
-export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, nextUnlocked }: Props) {
+export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, nextUnlocked, nextLabel }: Props) {
   const [exercise, setExercise] = useState<{ song: Song; note?: string } | null>(null)
   const song = exercise?.song ?? step.song
   const [mode, setMode] = useState<PlayMode>(step.defaultMode)
@@ -263,6 +264,7 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
               onRetry={start}
               onNext={onNext}
               nextUnlocked={nextUnlocked}
+              nextLabel={nextLabel}
               onSwitchMode={(m) => switchMode(m)}
               onExercise={(s, note) => {
                 setExercise({ song: s, note })
