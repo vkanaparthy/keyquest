@@ -19,7 +19,7 @@ import { useAppStore } from '../store/useAppStore'
 import { Button3D } from './Button3D'
 import { SongPicker } from './SongPicker'
 import { useCardTexture } from './canvasTexture'
-import { KEY, frameFromPresses, frameInFrontOf, frameTransform, keyCenterX, keyWidth, whitesBelow, type KeyboardFrame } from './keyboardFrame'
+import { KEY, MAX_WHITE_WIDTH, MIN_WHITE_WIDTH, frameFromPresses, frameInFrontOf, frameTransform, keyCenterX, keyWidth, whitesBelow, type KeyboardFrame } from './keyboardFrame'
 import { handTips, headPose, recordTips, tipHistory, useMRStore } from './mrStore'
 import { loadAnchorRecord, saveAnchorRecord } from './keyboardAnchor'
 import { RELAY_AVAILABLE, type NoteEvent } from '../services/input'
@@ -32,6 +32,8 @@ const HAND_COLORS: Record<Hand, string> = { R: '#ff9f43', L: '#4aa8ff' }
 const GOOD = '#3ddc97'
 const WRONG = '#ff5d6c'
 const HELD = '#b79cff'
+/** Every key is tinted while lining up, so you can compare the overlay with the real keys. */
+const ALIGN_TINT = '#8f6bff'
 const METERS_PER_SECOND = 0.15
 /** Shorter than before, so the grand staff can float just above the falling notes. */
 const WATERFALL_HEIGHT = 0.26
@@ -482,7 +484,7 @@ interface OverlayProps {
   sessionRef: React.RefObject<PlaySession | null>
 }
 
-function KeyGlows({ frame, sessionRef }: OverlayProps) {
+function KeyGlows({ frame, sessionRef, showAll }: OverlayProps & { showAll: boolean }) {
   const keys = useMemo(() => {
     const list: number[] = []
     for (let m = PIANO_LOW; m <= PIANO_HIGH; m++) list.push(m)
@@ -510,6 +512,10 @@ function KeyGlows({ frame, sessionRef }: OverlayProps) {
       const held = heldNotes.has(midi)
       const hand = upcoming.get(midi)
       let opacity = 0
+      if (showAll) {
+        color.set(ALIGN_TINT)
+        opacity = isBlackKey(midi) ? 0.75 : 0.45
+      }
       if (hand) {
         color.set(HAND_COLORS[hand])
         opacity = session?.waiting ? 0.45 + 0.3 * Math.sin(now / 150) : 0.55
@@ -733,7 +739,7 @@ function StaffBoard({ song, sessionRef, centerX }: { song: Song; sessionRef: Rea
   )
 }
 
-function KeyboardOverlay({ frame, sessionRef, songRange, song }: OverlayProps & { songRange: [number, number] | null; song: Song | null }) {
+function KeyboardOverlay({ frame, sessionRef, songRange, song, aligning }: OverlayProps & { songRange: [number, number] | null; song: Song | null; aligning: boolean }) {
   const { position, quaternion } = useMemo(() => frameTransform(frame), [frame])
   const lineRef = useRef<Mesh>(null)
   const [lo, hi] = songRange ?? [PIANO_LOW, PIANO_HIGH]
@@ -756,7 +762,7 @@ function KeyboardOverlay({ frame, sessionRef, songRange, song }: OverlayProps & 
   return (
     <group position={position} quaternion={quaternion}>
       {frame.standIn && <GhostKeys frame={frame} />}
-      <KeyGlows frame={frame} sessionRef={sessionRef} />
+      <KeyGlows frame={frame} sessionRef={sessionRef} showAll={aligning} />
       {cs.map((m) => (
         <CLabel key={m} midi={m} frame={frame} />
       ))}
@@ -813,6 +819,7 @@ function ButtonRow({ buttons, y, height = BTN_H, fontSize = 13 }: { buttons: Pan
           hoverColor={b.primary ? '#ffb46b' : '#3b3460'}
           textColor={b.primary ? '#2a1600' : '#ffffff'}
           fontSize={fontSize}
+          disabledColor="#1d1a2b"
           disabled={b.disabled}
           onClick={b.onClick}
         />
@@ -828,6 +835,7 @@ function Panel({
   rows,
   position,
   rotationY,
+  height = PANEL_H,
 }: {
   title: string
   status: string
@@ -835,8 +843,9 @@ function Panel({
   rows: PanelButton[][]
   position: Vector3
   rotationY: number
+  height?: number
 }) {
-  const textHeight = PANEL_H - rows.length * (BTN_H + 0.008) - 0.02
+  const textHeight = height - rows.length * (BTN_H + 0.008) - 0.02
   const texture = useCardTexture(PANEL_W, textHeight, (s) => ({
     padding: s(16),
     header: { text: title, color: '#ffffff', size: s(20), weight: 800 },
@@ -845,17 +854,85 @@ function Panel({
   }))
   return (
     <group position={position} rotation={[-0.15, rotationY, 0]}>
-      <RoundedBox args={[PANEL_W, PANEL_H, 0.01]} radius={0.014} smoothness={3}>
+      <RoundedBox args={[PANEL_W, height, 0.01]} radius={0.014} smoothness={3}>
         <meshBasicMaterial color="#14121f" transparent opacity={0.94} toneMapped={false} />
       </RoundedBox>
-      <mesh position={[0, PANEL_H / 2 - textHeight / 2, 0.006]} raycast={NO_RAYCAST}>
+      <mesh position={[0, height / 2 - textHeight / 2, 0.006]} raycast={NO_RAYCAST}>
         <planeGeometry args={[PANEL_W, textHeight]} />
         <meshBasicMaterial map={texture} transparent toneMapped={false} depthWrite={false} />
       </mesh>
       {rows.map((row, r) => (
-        <ButtonRow key={r} buttons={row} y={-PANEL_H / 2 + 0.012 + BTN_H / 2 + (rows.length - 1 - r) * (BTN_H + 0.008)} />
+        <ButtonRow key={r} buttons={row} y={-height / 2 + 0.012 + BTN_H / 2 + (rows.length - 1 - r) * (BTN_H + 0.008)} />
       ))}
     </group>
+  )
+}
+
+const ALIGN_PANEL_H = 0.42
+/** How far one press moves things, in millimetres. */
+const ALIGN_STEPS = [1, 2, 5, 20]
+
+/** Beside the song: the main panel on the left, the alignment panel on the right, both turned toward the player. */
+function besideSong(frame: KeyboardFrame, songRange: [number, number] | null, side: 'left' | 'right'): { position: Vector3; rotationY: number } {
+  const { position, quaternion } = frameTransform(frame)
+  const [lo, hi] = songRange ?? [60, 60]
+  // Clear both the song's keys and the staff, which is wider than the keys in short songs.
+  const centre = (keyCenterX(frame, lo) + keyCenterX(frame, hi)) / 2
+  const clear = PANEL_W / 2 + 0.06
+  const local =
+    side === 'left'
+      ? new Vector3(Math.min(keyCenterX(frame, lo), centre - STAFF_W / 2) - clear, 0.2, KEY.waterfallZ + 0.02)
+      : new Vector3(Math.max(keyCenterX(frame, hi), centre + STAFF_W / 2) + clear, 0.24, KEY.waterfallZ + 0.02)
+  // Face the player (the keyboard's "toward" direction), turned a little toward the keys.
+  const toward = new Vector3(0, 0, 1).applyQuaternion(quaternion)
+  return {
+    position: local.applyQuaternion(quaternion).add(position),
+    rotationY: Math.atan2(toward.x, toward.z) + (side === 'left' ? 0.5 : -0.5),
+  }
+}
+
+/** Fine alignment of the overlay with the real keys. */
+function AlignPanel({ frame, songRange, onClose }: { frame: KeyboardFrame; songRange: [number, number] | null; onClose: () => void }) {
+  const { adjust, nudge, swingEnd, stretchEnd, restartCalibration } = useMRStore.getState()
+  // Both are taken once, on opening: the panel must not move under your finger as the overlay does.
+  const [place] = useState(() => besideSong(frame, songRange, 'right'))
+  const [before] = useState(() => ({ nudge: frame.nudge, yaw: frame.yaw ?? 0, whiteWidth: frame.whiteWidth }))
+  const [step, setStep] = useState(2)
+  const m = step / 1000
+  const changed = frame.whiteWidth !== before.whiteWidth || (frame.yaw ?? 0) !== before.yaw || frame.nudge.some((n, i) => n !== before.nudge[i])
+  return (
+    <Panel
+      title="Line up the keys"
+      body="Match the LEFT end with the arrows, then the RIGHT end with key width and turn."
+      status={`Each press moves ${step} mm · keys ${(frame.whiteWidth * 1000).toFixed(2)} mm wide`}
+      position={place.position}
+      rotationY={place.rotationY}
+      height={ALIGN_PANEL_H}
+      rows={[
+        [
+          { label: '◀ Left', onClick: () => nudge(0, -m) },
+          { label: 'Right ▶', onClick: () => nudge(0, m) },
+          { label: 'Closer', onClick: () => nudge(2, m) },
+          { label: 'Farther', onClick: () => nudge(2, -m) },
+        ],
+        [
+          { label: '▲ Up', onClick: () => nudge(1, m) },
+          { label: '▼ Down', onClick: () => nudge(1, -m) },
+          { label: '↺ Turn', onClick: () => swingEnd(m) },
+          { label: '↻ Turn', onClick: () => swingEnd(-m) },
+        ],
+        [
+          { label: '− Narrower keys', onClick: () => stretchEnd(-m), disabled: frame.whiteWidth <= MIN_WHITE_WIDTH },
+          { label: '+ Wider keys', onClick: () => stretchEnd(m), disabled: frame.whiteWidth >= MAX_WHITE_WIDTH },
+        ],
+        ALIGN_STEPS.map((mm) => ({ label: `${mm} mm`, onClick: () => setStep(mm), active: mm === step })),
+        [
+          { label: 'Undo all', onClick: () => adjust(before), disabled: !changed },
+          { label: 'Re-align', onClick: restartCalibration },
+          { label: 'Done', onClick: onClose, primary: true },
+        ],
+      ]}
+    />
   )
 }
 
@@ -885,15 +962,13 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   const calibrationNote = useMRStore((s) => s.calibrationNote)
   const setFrame = useMRStore((s) => s.setFrame)
   const restartCalibration = useMRStore((s) => s.restartCalibration)
-  const nudge = useMRStore((s) => s.nudge)
-  const turn = useMRStore((s) => s.turn)
 
   const [mode, setMode] = useState<PlayMode>(step?.defaultMode ?? 'wait')
   const [tempo, setTempo] = useState(mode === 'practice' ? 0.7 : 1)
   const [phase, setPhase] = useState<Phase>('idle')
   const [result, setResult] = useState<PlayResult | null>(null)
   const [coach, setCoach] = useState<CoachReply | null>(null)
-  const [showNudge, setShowNudge] = useState(false)
+  const [aligning, setAligning] = useState(false)
   const [picking, setPicking] = useState(false)
   const sessionRef = useRef<PlaySession | null>(null)
   const [, force] = useState(0)
@@ -927,6 +1002,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   /** From the picker: load the piece, ready to start, with its first bars on the staff. */
   const pick = (id: string) => {
     setPicking(false)
+    setAligning(false)
     if (id === stepId) return reset()
     const picked = findStep(id)?.step
     if (picked?.kind !== 'song') return
@@ -956,6 +1032,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
     session.start(performance.now())
     sessionRef.current = session
     setResult(null)
+    setAligning(false)
     setPhase('playing')
   }
 
@@ -987,16 +1064,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   // (While calibrating it follows the player instead: see FollowHead.)
   const panelPlacement = useMemo(() => {
     if (!frame) return { position: new Vector3(0, 1.2, -0.6), rotationY: 0 }
-    const { position, quaternion } = frameTransform(frame)
-    const [lo, hi] = songRange ?? [60, 60]
-    // Clear both the song's lowest key and the staff, which is wider than the keys in short songs.
-    const staffLeft = (keyCenterX(frame, lo) + keyCenterX(frame, hi)) / 2 - STAFF_W / 2
-    const localX = Math.min(keyCenterX(frame, lo), staffLeft) - PANEL_W / 2 - 0.06
-    const local = new Vector3(localX, 0.2, KEY.waterfallZ + 0.02)
-    const world = local.applyQuaternion(quaternion).add(position)
-    // Face the player (the keyboard's "toward" direction), turned a little toward the keys.
-    const toward = new Vector3(0, 0, 1).applyQuaternion(quaternion)
-    return { position: world, rotationY: Math.atan2(toward.x, toward.z) + 0.5 }
+    return besideSong(frame, songRange, 'left')
   }, [frame, songRange])
 
   if (!step || !song) {
@@ -1070,9 +1138,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
         ? 'Paused. Press Resume when you’re ready.'
         : phase === 'playing'
           ? `${mode === 'wait' ? 'The music waits for each note.' : 'Keep going, even after a slip!'}`
-          : showNudge
-            ? 'Adjust: first line up the LEFT end with ◀ ▶, Closer and Farther. Then use ↺ ↻ to swing the right end onto its keys, and ▲ ▼ for height.'
-            : `${kid && step.kidText ? step.kidText : step.text}\n\nOrange = right hand, blue = left hand. Notes fall onto your keys${song.notes.some((n) => n.finger) ? '; the number is the finger' : ''}.`
+          : `${kid && step.kidText ? step.kidText : step.text}\n\nOrange = right hand, blue = left hand. Notes fall onto your keys${song.notes.some((n) => n.finger) ? '; the number is the finger' : ''}.`
     if (calibrationNote && phase === 'idle') status = calibrationNote
     rows =
       phase === 'idle'
@@ -1087,25 +1153,9 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
             })),
             [
               { label: mode === 'perform' ? '100%' : `Speed ${Math.round(effectiveTempo * 100)}%`, onClick: () => setTempo(tempo >= 1 ? 0.5 : Math.round((tempo + 0.1) * 10) / 10), disabled: mode === 'perform' },
-              { label: showNudge ? 'Hide adjust' : 'Adjust overlay', onClick: () => setShowNudge(!showNudge) },
+              { label: 'Adjust overlay', onClick: () => setAligning(!aligning), active: aligning },
               { label: 'Re-align', onClick: restartCalibration },
             ],
-            ...(showNudge
-              ? [
-                  [
-                    { label: '◀ 2mm', onClick: () => nudge(0, -0.002) },
-                    { label: '2mm ▶', onClick: () => nudge(0, 0.002) },
-                    { label: 'Closer', onClick: () => nudge(2, 0.004) },
-                    { label: 'Farther', onClick: () => nudge(2, -0.004) },
-                  ],
-                  [
-                    { label: '▲ up', onClick: () => nudge(1, 0.002) },
-                    { label: '▼ down', onClick: () => nudge(1, -0.002) },
-                    { label: '↺ turn', onClick: () => turn(0.004) },
-                    { label: '↻ turn', onClick: () => turn(-0.004) },
-                  ],
-                ]
-              : []),
             [{ label: '▶ Start', onClick: start, primary: true }, songsButton, exitButton],
           ]
         : [[{ label: phase === 'paused' ? '▶ Resume' : '❚❚ Pause', onClick: togglePause, primary: true }, { label: '↻ Restart', onClick: start }, ...(phase === 'paused' ? [songsButton] : []), exitButton]]
@@ -1117,7 +1167,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
       <CalibrationListener />
       <AnchorManager />
       <TipMarkers />
-      {frame && phaseCal === 'ready' && <KeyboardOverlay frame={frame} sessionRef={sessionRef} songRange={songRange} song={song} />}
+      {frame && phaseCal === 'ready' && <KeyboardOverlay frame={frame} sessionRef={sessionRef} songRange={songRange} song={song} aligning={aligning} />}
       {phaseCal !== 'ready' ? (
         <FollowHead>
           <Panel title={title} status={status} body={body} rows={rows} position={ORIGIN} rotationY={0} />
@@ -1133,6 +1183,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
       ) : (
         <Panel title={title} status={status} body={body} rows={rows} position={panelPlacement.position} rotationY={panelPlacement.rotationY} />
       )}
+      {aligning && frame && phaseCal === 'ready' && <AlignPanel frame={frame} songRange={songRange} onClose={() => setAligning(false)} />}
     </>
   )
 }

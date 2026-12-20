@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import { isBlackKey, pitchClass } from '../music/theory'
+import { PIANO_HIGH, isBlackKey, pitchClass } from '../music/theory'
 
 /**
  * Where the real piano is, in headset (world) coordinates.
@@ -34,6 +34,15 @@ const WHITES_BELOW_PC = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6]
 export function whitesBelow(midi: number): number {
   return Math.floor(midi / 12) * 7 + WHITES_BELOW_PC[pitchClass(midi)]
 }
+
+/** White keys from the reference key up to the top of a full piano. */
+export function whitesToTop(frame: KeyboardFrame): number {
+  return Math.max(7, whitesBelow(PIANO_HIGH) - whitesBelow(frame.refMidi))
+}
+
+/** White keys outside this range (meters) aren't a real piano's. */
+export const MIN_WHITE_WIDTH = 0.019
+export const MAX_WHITE_WIDTH = 0.028
 
 /** Black keys sit a little off-centre between their white neighbours, like on a real piano. */
 const BLACK_NUDGE: Record<number, number> = { 1: -0.12, 3: 0.12, 6: -0.14, 8: 0, 10: 0.14 }
@@ -116,7 +125,7 @@ export function frameFromPresses(low: CalibrationPoint, high: CalibrationPoint):
     nudge: [0, 0, 0],
   }
   const mm = whiteWidth * 1000
-  return { frame, whiteWidthMm: Math.round(mm * 10) / 10, plausible: mm > 19 && mm < 28 }
+  return { frame, whiteWidthMm: Math.round(mm * 10) / 10, plausible: whiteWidth > MIN_WHITE_WIDTH && whiteWidth < MAX_WHITE_WIDTH }
 }
 
 /**

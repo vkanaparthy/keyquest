@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { Vector3 } from 'three'
-import type { CalibrationPoint, KeyboardFrame } from './keyboardFrame'
+import { MAX_WHITE_WIDTH, MIN_WHITE_WIDTH, whitesToTop, type CalibrationPoint, type KeyboardFrame } from './keyboardFrame'
 import { hasAnchorRecord, updateAnchorParams } from './keyboardAnchor'
 
 /** restoring: looking for the anchor saved last time; low/high: the two calibration presses. */
@@ -72,8 +72,12 @@ interface MRState {
   setFrame: (frame: KeyboardFrame, note?: string | null) => void
   restartCalibration: () => void
   nudge: (axis: 0 | 1 | 2, meters: number) => void
-  /** Turns the overlay about the lowest key (radians, + swings the right end away). */
-  turn: (radians: number) => void
+  /** Changes the fine adjustments and remembers them for next time. */
+  adjust: (change: Partial<Pick<KeyboardFrame, 'nudge' | 'yaw' | 'whiteWidth'>>) => void
+  /** Turns the overlay about the reference key, moving the right end this far (+ = away from the player). */
+  swingEnd: (meters: number) => void
+  /** Widens (+) or narrows every key, moving the right end this far; the reference key stays put. */
+  stretchEnd: (meters: number) => void
   setCalibrationNote: (note: string | null) => void
 }
 
@@ -105,22 +109,31 @@ export const useMRStore = create<MRState>()((set, get) => ({
     set({ frame, saved: frame, phase: 'ready', calibrationNote: note })
   },
   restartCalibration: () => set({ phase: 'low', low: null, frame: null, calibrationNote: null, anchorPending: false }),
+  adjust: (change) => {
+    const frame = get().frame
+    if (!frame) return
+    const next = { ...frame, ...change }
+    get().setFrame(next, get().calibrationNote)
+    updateAnchorParams(next)
+  },
   nudge: (axis, meters) => {
     const frame = get().frame
     if (!frame) return
     const nudge = [...frame.nudge] as [number, number, number]
     nudge[axis] = Math.round((nudge[axis] + meters) * 1000) / 1000
-    const next = { ...frame, nudge }
-    get().setFrame(next, get().calibrationNote)
-    updateAnchorParams(next)
+    get().adjust({ nudge })
   },
-  turn: (radians) => {
+  swingEnd: (meters) => {
     const frame = get().frame
     if (!frame) return
-    const yaw = Math.round(((frame.yaw ?? 0) + radians) * 10000) / 10000
-    const next = { ...frame, yaw }
-    get().setFrame(next, get().calibrationNote)
-    updateAnchorParams(next)
+    const yaw = (frame.yaw ?? 0) + meters / (whitesToTop(frame) * frame.whiteWidth)
+    get().adjust({ yaw: Math.round(yaw * 1e5) / 1e5 })
+  },
+  stretchEnd: (meters) => {
+    const frame = get().frame
+    if (!frame) return
+    const width = frame.whiteWidth + meters / whitesToTop(frame)
+    get().adjust({ whiteWidth: Math.min(MAX_WHITE_WIDTH, Math.max(MIN_WHITE_WIDTH, width)) })
   },
   setCalibrationNote: (note) => set({ calibrationNote: note }),
 }))
