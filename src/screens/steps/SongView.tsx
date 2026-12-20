@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { KeyboardCanvas } from '../../components/KeyboardCanvas'
 import { PlaySession, type PlayResult } from '../../engine/playSession'
 import { useNoteEvents } from '../../hooks'
@@ -8,6 +8,9 @@ import { displayRange } from '../../music/theory'
 import type { PlayMode, Song, SongStep } from '../../music/types'
 import { ResultsPanel } from './ResultsPanel'
 import { useAppStore } from '../../store/useAppStore'
+
+// The staff (notation library + music font, ~1 MB) loads on first use.
+const StaffPanel = lazy(() => import('../../notation/StaffPanel'))
 
 interface Props {
   step: SongStep
@@ -225,6 +228,10 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
           </>
         )}
       </div>
+
+      <Suspense fallback={<div className="staff-panel staff-loading" />}>
+        <StaffPanel song={song} sessionRef={sessionRef} />
+      </Suspense>
 
       <div className="roll-wrap">
         <KeyboardCanvas range={range} session={sessionRef.current} onFrame={onFrame} kid={kid} showNoteNames={showNoteNames} className="keyboard-canvas roll" />

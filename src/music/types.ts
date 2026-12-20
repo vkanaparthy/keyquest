@@ -17,6 +17,8 @@ export interface Song {
   bpm: number
   beatsPerBar: number
   notes: SongNote[]
+  /** Key signature for the staff (default C). */
+  key?: 'C' | 'G' | 'F'
 }
 
 export type PlayMode = 'wait' | 'practice' | 'perform'

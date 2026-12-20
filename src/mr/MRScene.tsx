@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
 import { useXR } from '@react-three/xr'
-import { CanvasTexture, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector3 } from 'three'
+import { CanvasTexture, Color, DoubleSide, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import { findStep, nextStepId } from '../content/lessons'
 import { newReadingStepId, parseReadingStepId } from '../core/drills/reading'
 import { PlaySession, type PlayResult } from '../engine/playSession'
@@ -12,12 +12,15 @@ import { coachFeedback, type CoachConfig, type CoachReply } from '../services/co
 import { heldNotes } from '../services/input'
 import { PROVIDERS } from '../services/localAiClient'
 import { PIANO_HIGH, PIANO_LOW, isBlackKey, noteName, pitchClass } from '../music/theory'
-import type { Hand, PlayMode, SongStep } from '../music/types'
+import type { Hand, PlayMode, Song, SongStep } from '../music/types'
+import { GrandStaff, staffFontsReady } from '../notation/staff'
+import { marksFor } from '../notation/marks'
 import { useAppStore } from '../store/useAppStore'
 import { Button3D } from './Button3D'
 import { useCardTexture } from './canvasTexture'
 import { KEY, frameFromPresses, frameInFrontOf, frameTransform, keyCenterX, keyWidth, whitesBelow, type KeyboardFrame } from './keyboardFrame'
 import { handTips, headPose, recordTips, tipHistory, useMRStore } from './mrStore'
+import { loadAnchorRecord, saveAnchorRecord } from './keyboardAnchor'
 import { RELAY_AVAILABLE, type NoteEvent } from '../services/input'
 
 /** Decorative meshes ignore pointers (fingers and rays pass straight through them). */
@@ -29,7 +32,8 @@ const GOOD = '#3ddc97'
 const WRONG = '#ff5d6c'
 const HELD = '#b79cff'
 const METERS_PER_SECOND = 0.15
-const WATERFALL_HEIGHT = 0.36
+/** Shorter than before, so the grand staff can float just above the falling notes. */
+const WATERFALL_HEIGHT = 0.26
 
 /* ------------------------------------------------------------------ */
 /* Trackers                                                           */
@@ -130,7 +134,7 @@ function CalibrationListener() {
   const phase = useMRStore((s) => s.phase)
   const low = useMRStore((s) => s.low)
   const setLow = useMRStore((s) => s.setLow)
-  const setFrame = useMRStore((s) => s.setFrame)
+  const calibrated = useMRStore((s) => s.calibrated)
   const setNote = useMRStore((s) => s.setCalibrationNote)
   const restart = useMRStore((s) => s.restartCalibration)
 
@@ -140,7 +144,7 @@ function CalibrationListener() {
   }
 
   useNoteEvents((event) => {
-    if (event.type !== 'on' || phase === 'ready') return
+    if (event.type !== 'on' || (phase !== 'low' && phase !== 'high')) return
     if (isBlackKey(event.midi)) {
       setNote(`That was ${noteName(event.midi)}, a black key. Please press a white key.`)
       return
@@ -189,7 +193,7 @@ function CalibrationListener() {
       startOver(`White keys measured ${result.whiteWidthMm} mm, but real ones are about 23 mm.`)
       return
     }
-    setFrame(result.frame, `Lined up: white keys measured ${result.whiteWidthMm} mm. Use Adjust overlay for small fixes.`)
+    calibrated(result.frame, `Lined up: white keys measured ${result.whiteWidthMm} mm. Use Adjust overlay for small fixes.`)
   })
 
   return null
@@ -278,6 +282,151 @@ function TipMarkers() {
       )}
     </>
   )
+}
+
+/* ------------------------------------------------------------------ */
+/* Anchor: remember where the piano is between sessions               */
+/* ------------------------------------------------------------------ */
+
+const RESTORE_TIMEOUT_MS = 6000
+
+/**
+ * Saves a persistent anchor after each calibration, restores it at the start of the next session,
+ * and keeps the overlay on it while you play (the headset refines an anchor's pose as it tracks).
+ * Does nothing where anchors aren't supported (desktop preview, emulator, private browsing).
+ */
+function AnchorManager() {
+  const session = useXR((s) => s.session)
+  const refSpace = useXR((s) => s.originReferenceSpace)
+  const anchorRef = useRef<XRAnchor | null>(null)
+  const saving = useRef(false)
+  const restoreTried = useRef(false)
+  const v = useMemo(() => ({ q: new Quaternion(), right: new Vector3(), origin: new Vector3() }), [])
+
+  // Start of a session: look for last time's anchor.
+  useEffect(() => {
+    if (!session || restoreTried.current || useMRStore.getState().phase !== 'restoring') return
+    restoreTried.current = true
+    const record = loadAnchorRecord()
+    const giveUp = (note: string | null) => {
+      if (useMRStore.getState().phase === 'restoring') useMRStore.getState().beginCalibration(note)
+    }
+    if (!record || !session.restorePersistentAnchor) {
+      giveUp(null)
+      return
+    }
+    let done = false
+    const timer = window.setTimeout(() => {
+      done = true
+      giveUp('I couldn’t find your piano from last time. Let’s line up again.')
+    }, RESTORE_TIMEOUT_MS)
+    session
+      .restorePersistentAnchor(record.handle)
+      .then((anchor) => {
+        if (done || useMRStore.getState().phase !== 'restoring') {
+          anchor.delete()
+          return
+        }
+        anchorRef.current = anchor // placed on the first frame it's located (below)
+      })
+      .catch(() => {
+        window.clearTimeout(timer)
+        done = true
+        giveUp('Your saved piano position wasn’t available. Let’s line up again.')
+      })
+    return () => window.clearTimeout(timer)
+  }, [session])
+
+  useFrame((_state, _delta, xrFrame?: XRFrame) => {
+    if (!xrFrame || !refSpace || !session) return
+    const st = useMRStore.getState()
+
+    // After calibration: replace the anchor with one at the newly measured lowest key.
+    if (st.anchorPending && st.frame && !st.frame.standIn && !saving.current) {
+      st.clearAnchorPending()
+      const old = anchorRef.current
+      anchorRef.current = null // don't let the old anchor move the new overlay
+      if (!xrFrame.createAnchor) {
+        old?.delete()
+        return
+      }
+      saving.current = true
+      const calibratedFrame = st.frame
+      const { position, quaternion } = frameTransform({ ...calibratedFrame, nudge: [0, 0, 0], yaw: 0 })
+      xrFrame
+        .createAnchor(
+          new XRRigidTransform(
+            { x: position.x, y: position.y, z: position.z },
+            { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w },
+          ),
+          refSpace,
+        )
+        .then(async (anchor) => {
+          old?.delete()
+          anchorRef.current = anchor
+          const handle = await anchor.requestPersistentHandle?.().catch(() => undefined)
+          if (!handle) return
+          // Quest allows 8 persistent anchors per site: drop every older one.
+          for (const other of session.persistentAnchors ?? []) {
+            if (other !== handle) await session.deletePersistentAnchor?.(other).catch(() => undefined)
+          }
+          const latest = useMRStore.getState().frame ?? calibratedFrame
+          saveAnchorRecord({
+            handle,
+            whiteWidth: latest.whiteWidth,
+            refMidi: latest.refMidi,
+            nudge: latest.nudge,
+            yaw: latest.yaw ?? 0,
+          })
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          saving.current = false
+        })
+      return
+    }
+
+    // Follow the anchor.
+    const anchor = anchorRef.current
+    if (!anchor) return
+    let pose: XRPose | undefined
+    try {
+      pose = xrFrame.getPose(anchor.anchorSpace, refSpace) ?? undefined
+    } catch {
+      return
+    }
+    if (!pose) return
+    const { position: p, orientation: o } = pose.transform
+    v.q.set(o.x, o.y, o.z, o.w)
+    v.right.set(1, 0, 0).applyQuaternion(v.q).setY(0)
+    if (v.right.lengthSq() < 1e-6) return
+    v.right.normalize()
+    v.origin.set(p.x, p.y, p.z)
+
+    if (st.phase === 'restoring') {
+      const record = loadAnchorRecord()
+      if (!record) return
+      st.restored({
+        origin: [p.x, p.y, p.z],
+        right: [v.right.x, 0, v.right.z],
+        whiteWidth: record.whiteWidth,
+        refMidi: record.refMidi,
+        nudge: record.nudge,
+        yaw: record.yaw,
+      })
+      return
+    }
+    const frame = st.frame
+    if (st.phase !== 'ready' || !frame || frame.standIn) return
+    // Only re-render when tracking moved the anchor noticeably (2 mm or ~0.2°).
+    const moved = v.origin.distanceTo(new Vector3(...frame.origin))
+    const turned = 1 - v.right.dot(new Vector3(...frame.right).normalize())
+    if (moved > 0.002 || turned > 6e-6) {
+      st.trackFrame({ ...frame, origin: [p.x, p.y, p.z], right: [v.right.x, 0, v.right.z] })
+    }
+  })
+
+  return null
 }
 
 /* ------------------------------------------------------------------ */
@@ -496,7 +645,79 @@ function GhostKeys({ frame }: { frame: KeyboardFrame }) {
   )
 }
 
-function KeyboardOverlay({ frame, sessionRef, songRange }: OverlayProps & { songRange: [number, number] | null }) {
+/* ------------------------------------------------------------------ */
+/* Grand staff floating above the keys                                */
+/* ------------------------------------------------------------------ */
+
+/** Staff panel size in meters, and its texture size: 2 bars at a time so notes stay large. */
+const STAFF_W = 0.8
+const STAFF_PX_W = 1600
+const STAFF_PX_H = 500
+const STAFF_H = (STAFF_W * STAFF_PX_H) / STAFF_PX_W
+/** Leaned back a little, so it faces a seated player's eyes. */
+const STAFF_TILT = -0.2
+
+function StaffBoard({ song, sessionRef, centerX }: { song: Song; sessionRef: React.RefObject<PlaySession | null>; centerX: number }) {
+  const staff = useMemo(() => {
+    const s = new GrandStaff({ width: STAFF_PX_W, height: STAFF_PX_H, barsPerLine: 2 })
+    s.setSong(song)
+    return s
+  }, [song])
+  const texture = useMemo(() => {
+    const t = new CanvasTexture(staff.canvas)
+    t.colorSpace = SRGBColorSpace
+    t.anisotropy = 8
+    t.generateMipmaps = true
+    t.minFilter = LinearMipmapLinearFilter
+    t.magFilter = LinearFilter
+    return t
+  }, [staff])
+  useEffect(() => () => texture.dispose(), [texture])
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void staffFontsReady().then(() => alive && setReady(true))
+    return () => {
+      alive = false
+    }
+  }, [])
+  const cursorRef = useRef<Mesh>(null)
+
+  useFrame(() => {
+    if (!ready) return
+    const session = sessionRef.current && sessionRef.current.song === song ? sessionRef.current : null
+    const beat = session ? session.beat : 0
+    // Only re-upload the texture when the staff actually changed (new line, a note's colour).
+    if (staff.update(beat, marksFor(session, song.notes.length))) texture.needsUpdate = true
+    const cursor = cursorRef.current
+    if (!cursor) return
+    const x = staff.cursorX(beat)
+    cursor.visible = x !== null
+    if (x === null) return
+    const toM = STAFF_W / STAFF_PX_W
+    cursor.position.x = (x - STAFF_PX_W / 2) * toM
+    const top = staff.staffTopY * toM
+    const bottom = staff.staffBottomY * toM
+    cursor.position.y = STAFF_H / 2 - (top + bottom) / 2
+    cursor.scale.y = bottom - top
+  })
+
+  const bottomY = KEY.hitLineY + WATERFALL_HEIGHT + 0.03
+  return (
+    <group position={[centerX, bottomY + STAFF_H / 2, KEY.waterfallZ - 0.02]} rotation={[STAFF_TILT, 0, 0]}>
+      <mesh raycast={NO_RAYCAST} visible={ready}>
+        <planeGeometry args={[STAFF_W, STAFF_H]} />
+        <meshBasicMaterial map={texture} transparent toneMapped={false} />
+      </mesh>
+      <mesh ref={cursorRef} position={[0, 0, 0.002]} raycast={NO_RAYCAST} visible={false}>
+        <planeGeometry args={[0.004, 1]} />
+        <meshBasicMaterial color="#e64646" transparent opacity={0.8} depthWrite={false} toneMapped={false} />
+      </mesh>
+    </group>
+  )
+}
+
+function KeyboardOverlay({ frame, sessionRef, songRange, song }: OverlayProps & { songRange: [number, number] | null; song: Song | null }) {
   const { position, quaternion } = useMemo(() => frameTransform(frame), [frame])
   const lineRef = useRef<Mesh>(null)
   const [lo, hi] = songRange ?? [PIANO_LOW, PIANO_HIGH]
@@ -535,6 +756,7 @@ function KeyboardOverlay({ frame, sessionRef, songRange }: OverlayProps & { song
             <meshBasicMaterial color="#ffffff" transparent opacity={0.8} depthWrite={false} />
           </mesh>
           <Waterfall frame={frame} sessionRef={sessionRef} />
+          {song && <StaffBoard song={song} sessionRef={sessionRef} centerX={(left + right) / 2} />}
         </>
       )}
     </group>
@@ -737,13 +959,15 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   const panelPlacement = useMemo(() => {
     if (!frame) return { position: new Vector3(0, 1.2, -0.6), rotationY: 0 }
     const { position, quaternion } = frameTransform(frame)
-    const lo = songRange ? songRange[0] : 60
-    const localX = keyCenterX(frame, lo) - PANEL_W / 2 - 0.06
+    const [lo, hi] = songRange ?? [60, 60]
+    // Clear both the song's lowest key and the staff, which is wider than the keys in short songs.
+    const staffLeft = (keyCenterX(frame, lo) + keyCenterX(frame, hi)) / 2 - STAFF_W / 2
+    const localX = Math.min(keyCenterX(frame, lo), staffLeft) - PANEL_W / 2 - 0.06
     const local = new Vector3(localX, 0.2, KEY.waterfallZ + 0.02)
     const world = local.applyQuaternion(quaternion).add(position)
     // Face the player (the keyboard's "toward" direction), turned a little toward the keys.
     const toward = new Vector3(0, 0, 1).applyQuaternion(quaternion)
-    return { position: world, rotationY: Math.atan2(toward.x, toward.z) + 0.35 }
+    return { position: world, rotationY: Math.atan2(toward.x, toward.z) + 0.5 }
   }, [frame, songRange])
 
   if (!step || !song) {
@@ -756,7 +980,21 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   let body = ''
   let rows: PanelButton[][] = []
 
-  if (phaseCal !== 'ready') {
+  if (phaseCal === 'restoring') {
+    title = 'Finding your piano…'
+    body = 'Looking for where you lined up last time. This takes a moment; look toward your piano.'
+    status = 'Saved position from your last session.'
+    rows = [
+      [
+        { label: 'Line up again', onClick: () => restartCalibration() },
+        {
+          label: 'Stand-in keyboard',
+          onClick: () => setFrame(frameInFrontOf(headPose.position, headPose.forward), 'Stand-in keyboard (not lined up with a real piano).'),
+        },
+        exitButton,
+      ],
+    ]
+  } else if (phaseCal !== 'ready') {
     title = phaseCal === 'low' ? 'Line up with your piano (1 of 2)' : 'Line up with your piano (2 of 2)'
     body =
       phaseCal === 'low'
@@ -819,7 +1057,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
             [
               { label: mode === 'perform' ? '100%' : `Speed ${Math.round(effectiveTempo * 100)}%`, onClick: () => setTempo(tempo >= 1 ? 0.5 : Math.round((tempo + 0.1) * 10) / 10), disabled: mode === 'perform' },
               { label: showNudge ? 'Hide adjust' : 'Adjust overlay', onClick: () => setShowNudge(!showNudge) },
-              { label: 'Recalibrate', onClick: restartCalibration },
+              { label: 'Re-align', onClick: restartCalibration },
             ],
             ...(showNudge
               ? [
@@ -846,8 +1084,9 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
     <>
       <Trackers />
       <CalibrationListener />
+      <AnchorManager />
       <TipMarkers />
-      {frame && phaseCal === 'ready' && <KeyboardOverlay frame={frame} sessionRef={sessionRef} songRange={songRange} />}
+      {frame && phaseCal === 'ready' && <KeyboardOverlay frame={frame} sessionRef={sessionRef} songRange={songRange} song={song} />}
       {phaseCal !== 'ready' ? (
         <FollowHead>
           <Panel title={title} status={status} body={body} rows={rows} position={ORIGIN} rotationY={0} />

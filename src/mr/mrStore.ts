@@ -1,8 +1,10 @@
 import { create } from 'zustand'
 import { Vector3 } from 'three'
 import type { CalibrationPoint, KeyboardFrame } from './keyboardFrame'
+import { hasAnchorRecord, updateAnchorParams } from './keyboardAnchor'
 
-export type CalibrationPhase = 'low' | 'high' | 'ready'
+/** restoring: looking for the anchor saved last time; low/high: the two calibration presses. */
+export type CalibrationPhase = 'restoring' | 'low' | 'high' | 'ready'
 
 /** Latest fingertip positions from hand tracking (world space), written every XR frame. */
 export const handTips: { left: Vector3 | null; right: Vector3 | null; updated: number } = {
@@ -53,6 +55,19 @@ interface MRState {
   /** Last frame from a previous session (valid only if the headset origin didn't move). */
   saved: KeyboardFrame | null
   calibrationNote: string | null
+  /** Set after a successful calibration: AnchorManager creates and saves an anchor for it. */
+  anchorPending: boolean
+  /** New XR session: restore last time's anchor if there is one, otherwise calibrate. */
+  startSession: () => void
+  /** Go to calibration step 1, with an optional message. */
+  beginCalibration: (note: string | null) => void
+  /** Calibration succeeded: place the overlay and ask for an anchor to be saved. */
+  calibrated: (frame: KeyboardFrame, note: string) => void
+  /** The saved anchor was found: place the overlay on it. */
+  restored: (frame: KeyboardFrame) => void
+  /** The anchor's pose was refined by tracking (no save, no phase change). */
+  trackFrame: (frame: KeyboardFrame) => void
+  clearAnchorPending: () => void
   setLow: (point: CalibrationPoint) => void
   setFrame: (frame: KeyboardFrame, note?: string | null) => void
   restartCalibration: () => void
@@ -68,6 +83,18 @@ export const useMRStore = create<MRState>()((set, get) => ({
   frame: null,
   saved: loadSaved(),
   calibrationNote: null,
+  anchorPending: false,
+  startSession: () =>
+    set({ phase: hasAnchorRecord() ? 'restoring' : 'low', low: null, frame: null, calibrationNote: null, anchorPending: false }),
+  beginCalibration: (note) => set({ phase: 'low', low: null, frame: null, calibrationNote: note, anchorPending: false }),
+  calibrated: (frame, note) => {
+    get().setFrame(frame, note)
+    set({ anchorPending: true })
+  },
+  restored: (frame) =>
+    set({ frame, phase: 'ready', low: null, calibrationNote: 'Found your piano from last time. If the glow is off, press Re-align.' }),
+  trackFrame: (frame) => set({ frame }),
+  clearAnchorPending: () => set({ anchorPending: false }),
   setLow: (point) => set({ low: point, phase: 'high', calibrationNote: null }),
   setFrame: (frame, note = null) => {
     try {
@@ -77,19 +104,23 @@ export const useMRStore = create<MRState>()((set, get) => ({
     }
     set({ frame, saved: frame, phase: 'ready', calibrationNote: note })
   },
-  restartCalibration: () => set({ phase: 'low', low: null, frame: null, calibrationNote: null }),
+  restartCalibration: () => set({ phase: 'low', low: null, frame: null, calibrationNote: null, anchorPending: false }),
   nudge: (axis, meters) => {
     const frame = get().frame
     if (!frame) return
     const nudge = [...frame.nudge] as [number, number, number]
     nudge[axis] = Math.round((nudge[axis] + meters) * 1000) / 1000
-    get().setFrame({ ...frame, nudge }, get().calibrationNote)
+    const next = { ...frame, nudge }
+    get().setFrame(next, get().calibrationNote)
+    updateAnchorParams(next)
   },
   turn: (radians) => {
     const frame = get().frame
     if (!frame) return
     const yaw = Math.round(((frame.yaw ?? 0) + radians) * 10000) / 10000
-    get().setFrame({ ...frame, yaw }, get().calibrationNote)
+    const next = { ...frame, yaw }
+    get().setFrame(next, get().calibrationNote)
+    updateAnchorParams(next)
   },
   setCalibrationNote: (note) => set({ calibrationNote: note }),
 }))

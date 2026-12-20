@@ -321,6 +321,7 @@ export function generateReadingDrill(levelId: ReadingLevelId, seed: number): Rea
     bpm: level.bpm,
     beatsPerBar: 4,
     notes: built.notes.sort((a, b) => a.start - b.start || a.midi - b.midi),
+    key: built.position.key,
   }
   return { song, level, seed, key: built.position.key, positionName: built.position.name }
 }

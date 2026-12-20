@@ -61,8 +61,8 @@ export default function MRScreen({ stepId }: { stepId: string }) {
     setStarting(true)
     try {
       if (support === 'emulator') await installQuestEmulator()
-      // Each session starts with calibration (the headset's origin moves between sessions).
-      if (!preview) useMRStore.getState().restartCalibration()
+      // Each session restores the piano's saved anchor if there is one, otherwise calibrates.
+      if (!preview) useMRStore.getState().startSession()
       const started = await xrStore.enterAR()
       if (!started) throw new Error('The browser did not start a mixed-reality session.')
       setPreview(false)
@@ -95,7 +95,7 @@ export default function MRScreen({ stepId }: { stepId: string }) {
         className="mr-canvas"
         events={noEvents}
         gl={{ alpha: true, antialias: true }}
-        camera={{ position: [0, 1.15, 0.25], fov: 55, near: 0.01, far: 30 }}
+        camera={{ position: [-0.15, 1.2, 0.8], fov: 60, near: 0.01, far: 30 }}
         onCreated={({ gl, scene }) => {
           gl.setClearColor(0x000000, 0)
           scene.background = null
@@ -105,7 +105,7 @@ export default function MRScreen({ stepId }: { stepId: string }) {
         <PointerEvents />
         <XR store={xrStore}>
           {(preview || session) && <MRScene stepId={stepId} preview={preview && !session} onExit={exit} />}
-          {preview && !session && <OrbitControls target={[0, 0.72, -0.5]} makeDefault />}
+          {preview && !session && <OrbitControls target={[-0.15, 0.82, -0.5]} makeDefault />}
           {preview && !session && <gridHelper args={[4, 40, '#3a4255', '#222733']} />}
         </XR>
       </Canvas>
