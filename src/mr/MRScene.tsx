@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
 import { useXR } from '@react-three/xr'
@@ -17,6 +17,7 @@ import { GrandStaff, staffFontsReady } from '../notation/staff'
 import { marksFor } from '../notation/marks'
 import { useAppStore } from '../store/useAppStore'
 import { Button3D } from './Button3D'
+import { SongPicker } from './SongPicker'
 import { useCardTexture } from './canvasTexture'
 import { KEY, frameFromPresses, frameInFrontOf, frameTransform, keyCenterX, keyWidth, whitesBelow, type KeyboardFrame } from './keyboardFrame'
 import { handTips, headPose, recordTips, tipHistory, useMRStore } from './mrStore'
@@ -878,6 +879,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   const [result, setResult] = useState<PlayResult | null>(null)
   const [coach, setCoach] = useState<CoachReply | null>(null)
   const [showNudge, setShowNudge] = useState(false)
+  const [picking, setPicking] = useState(false)
   const sessionRef = useRef<PlaySession | null>(null)
   const [, force] = useState(0)
 
@@ -897,7 +899,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   }, [preview, setFrame])
 
   // A fresh, unstarted session shows the first notes waiting above the keys.
-  useEffect(() => {
+  const reset = useCallback(() => {
     if (!song) return
     sessionRef.current = new PlaySession(song, { mode, tempoScale: effectiveTempo, metronome: mode !== 'wait' })
     setPhase('idle')
@@ -905,6 +907,18 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
     setCoach(null)
     force((n) => n + 1)
   }, [song, mode, effectiveTempo])
+  useEffect(reset, [reset])
+
+  /** From the picker: load the piece, ready to start, with its first bars on the staff. */
+  const pick = (id: string) => {
+    setPicking(false)
+    if (id === stepId) return reset()
+    const picked = findStep(id)?.step
+    if (picked?.kind !== 'song') return
+    setMode(picked.defaultMode)
+    setTempo(picked.defaultMode === 'practice' ? 0.7 : 1)
+    go({ name: 'mr', stepId: id })
+  }
 
   const coachConfig: CoachConfig = useMemo(
     () => ({ provider: settings.provider, model: settings.models[settings.provider], kind: profile?.kind ?? 'adult', name: profile?.name ?? 'friend' }),
@@ -975,6 +989,8 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   }
 
   const exitButton: PanelButton = { label: 'Exit', onClick: onExit }
+  // Not offered while playing, so a stray hand can't open it mid-song.
+  const songsButton: PanelButton = { label: '♫ Songs', onClick: () => setPicking(true) }
   let title = step.title
   let status = `${PROVIDERS[settings.provider].label} coach · latency ${settings.latencyMs} ms`
   let body = ''
@@ -1030,8 +1046,8 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
           ? [{ label: 'Next song →', onClick: () => go({ name: 'mr', stepId: next! }) }]
           : []),
         { label: mode === 'wait' ? 'Try Practice' : mode === 'practice' ? 'Try Perform' : 'Try Wait', onClick: () => setMode(mode === 'wait' ? 'practice' : mode === 'practice' ? 'perform' : 'wait') },
-        exitButton,
       ],
+      [songsButton, exitButton],
     ]
   } else {
     body =
@@ -1075,9 +1091,9 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
                   ],
                 ]
               : []),
-            [{ label: '▶ Start', onClick: start, primary: true }, exitButton],
+            [{ label: '▶ Start', onClick: start, primary: true }, songsButton, exitButton],
           ]
-        : [[{ label: phase === 'paused' ? '▶ Resume' : '❚❚ Pause', onClick: togglePause, primary: true }, { label: '↻ Restart', onClick: start }, exitButton]]
+        : [[{ label: phase === 'paused' ? '▶ Resume' : '❚❚ Pause', onClick: togglePause, primary: true }, { label: '↻ Restart', onClick: start }, ...(phase === 'paused' ? [songsButton] : []), exitButton]]
   }
 
   return (
@@ -1091,6 +1107,14 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
         <FollowHead>
           <Panel title={title} status={status} body={body} rows={rows} position={ORIGIN} rotationY={0} />
         </FollowHead>
+      ) : picking ? (
+        <SongPicker
+          currentId={stepId}
+          position={panelPlacement.position}
+          rotationY={panelPlacement.rotationY}
+          onPick={pick}
+          onClose={() => setPicking(false)}
+        />
       ) : (
         <Panel title={title} status={status} body={body} rows={rows} position={panelPlacement.position} rotationY={panelPlacement.rotationY} />
       )}

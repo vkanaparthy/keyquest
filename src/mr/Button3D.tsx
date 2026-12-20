@@ -14,6 +14,7 @@ export interface Button3DProps {
   depth?: number
   color: string
   hoverColor?: string
+  disabledColor?: string
   textColor: string
   /** Font size in px at 1000 px/m (e.g. 15 ≈ 1.5 cm tall glyphs). */
   fontSize?: number
@@ -34,6 +35,7 @@ export function Button3D({
   depth = 0.012,
   color,
   hoverColor,
+  disabledColor = '#8a8f99',
   textColor,
   fontSize = 15,
   fontWeight = 600,
@@ -56,7 +58,7 @@ export function Button3D({
     },
   }))
 
-  const fill = disabled ? '#8a8f99' : hovered ? (hoverColor ?? color) : color
+  const fill = disabled ? disabledColor : hovered ? (hoverColor ?? color) : color
   const scale = pressed && !disabled ? 0.95 : 1
 
   const setCursor = (value: string) => {

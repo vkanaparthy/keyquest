@@ -93,6 +93,7 @@ Notes fall onto your **real** piano keys, keys glow in the hand color just befor
 Tips:
 - Calibrate the timing **in the headset** (Settings → Timing calibration in Quest Browser).
 - No piano nearby? **Stand-in keyboard** on the calibration panel draws virtual keys in front of you.
+- **♫ Songs** on the floating panel lets you pick another song or reading drill without leaving mixed reality. It is hidden while a song is playing.
 - On a computer, **Preview on this screen** shows the scene with a stand-in keyboard. **Enter mixed reality (emulator)** starts Meta's Quest emulator at `https://localhost:5174`.
 - Bluetooth MIDI pianos connecting straight to the headset are untested; USB is the supported path.
 
