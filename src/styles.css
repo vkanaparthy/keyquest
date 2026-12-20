@@ -1334,3 +1334,101 @@ body.in-xr {
 .import-parts strong {
   color: var(--text);
 }
+
+/* ---------------- seasonal themes ---------------- */
+
+/* The note colours (--right, --left, --good, --bad) are left alone on purpose: they carry meaning. */
+.season {
+  position: relative;
+  isolation: isolate;
+}
+
+.season-christmas {
+  --bg: #0c1a20;
+  --bg-2: #10262a;
+  --panel: #143029;
+  --panel-2: #1d4138;
+  --accent: #f3b6c0;
+  --season-hover: #285449;
+  background:
+    radial-gradient(1000px 600px at 15% -10%, rgba(150, 205, 230, 0.16), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(190, 60, 85, 0.16), transparent 60%),
+    var(--bg);
+}
+
+.season-newyear {
+  --bg: #0b0d26;
+  --bg-2: #12153a;
+  --panel: #181b45;
+  --panel-2: #252a5e;
+  --accent: #ffe08a;
+  --season-hover: #343a7c;
+  background:
+    radial-gradient(1000px 600px at 15% -10%, rgba(255, 209, 102, 0.14), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(183, 130, 255, 0.18), transparent 60%),
+    var(--bg);
+}
+
+.season button:hover:not(:disabled):not(.primary) {
+  background: var(--season-hover);
+}
+
+.season-decor {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.season-decor canvas {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: min(62vh, 560px);
+  opacity: 0.75;
+}
+
+.season-decor.quiet canvas {
+  opacity: 0.22;
+}
+
+.season-decor span {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.season-decor .snow {
+  top: -12px;
+  opacity: 0.7;
+  animation: season-snow linear infinite;
+}
+
+.season-decor .sparkle {
+  opacity: 0.15;
+  animation: season-twinkle ease-in-out infinite alternate;
+}
+
+@keyframes season-snow {
+  to {
+    transform: translate(40px, calc(100vh + 24px));
+  }
+}
+
+@keyframes season-twinkle {
+  to {
+    opacity: 0.9;
+  }
+}
+
+.season-choices {
+  flex-wrap: wrap;
+  align-self: flex-start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .season-decor span {
+    display: none;
+  }
+}

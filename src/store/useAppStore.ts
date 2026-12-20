@@ -3,6 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware'
 import { ALL_STEPS, STARS_TO_UNLOCK } from '../content/lessons'
 import { progressKeyFor } from '../core/drills/reading'
 import { isImported } from './useSongLibrary'
+import type { SeasonChoice } from '../themes/seasons'
 import { isProvider, type Provider } from '../services/localAiClient'
 
 export type ProfileKind = 'kid' | 'adult'
@@ -13,6 +14,8 @@ export interface Profile {
   kind: ProfileKind
   avatar: string
   createdAt: number
+  /** Seasonal look; missing means the plain one. */
+  season?: SeasonChoice
 }
 
 export interface StepProgress {
@@ -68,6 +71,8 @@ interface AppState {
   addProfile: (name: string, kind: ProfileKind, avatar: string) => void
   removeProfile: (id: string) => void
   selectProfile: (id: string) => void
+  /** Sets the active player's seasonal look. */
+  setSeason: (season: SeasonChoice) => void
   resetProgress: (profileId: string) => void
   recordStep: (stepId: string, stars: number, accuracy: number) => void
   updateSettings: (patch: Partial<Settings>) => void
@@ -144,6 +149,8 @@ export const useAppStore = create<AppState>()(
       },
 
       selectProfile: (id) => set({ activeProfileId: id, screen: { name: 'map' } }),
+
+      setSeason: (season) => set({ profiles: get().profiles.map((p) => (p.id === get().activeProfileId ? { ...p, season } : p)) }),
 
       resetProgress: (profileId) => {
         set({

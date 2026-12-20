@@ -3,6 +3,7 @@ import { useInputState } from '../hooks'
 import { RELAY_AVAILABLE, selectedDeviceName } from '../services/input'
 import { noteName } from '../music/theory'
 import { useAppStore } from '../store/useAppStore'
+import { useSeason } from '../themes/seasons'
 
 export function Stars({ count, max = 3, size = 'md' }: { count: number; max?: number; size?: 'sm' | 'md' | 'lg' }) {
   return (
@@ -61,6 +62,7 @@ export function TopBar({ title, onBack, children }: { title?: ReactNode; onBack?
 const CONFETTI = ['🎉', '⭐', '🎵', '✨', '🎹', '🌟']
 
 export function Confetti() {
+  const pieces = useSeason()?.confetti ?? CONFETTI
   return (
     <div className="confetti" aria-hidden>
       {Array.from({ length: 28 }, (_, i) => (
@@ -72,7 +74,7 @@ export function Confetti() {
             animationDuration: `${1.8 + (i % 5) * 0.3}s`,
           }}
         >
-          {CONFETTI[i % CONFETTI.length]}
+          {pieces[i % pieces.length]}
         </span>
       ))}
     </div>

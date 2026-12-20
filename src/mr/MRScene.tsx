@@ -16,7 +16,9 @@ import type { Hand, PlayMode, Song, SongStep } from '../music/types'
 import { GrandStaff, staffFontsReady } from '../notation/staff'
 import { marksFor } from '../notation/marks'
 import { useAppStore } from '../store/useAppStore'
+import { DEFAULT_PANEL_COLORS, useSeason } from '../themes/seasons'
 import { Button3D } from './Button3D'
+import { SeasonScene } from './SeasonScene'
 import { SongPicker } from './SongPicker'
 import { useCardTexture } from './canvasTexture'
 import { KEY, MAX_WHITE_WIDTH, MIN_WHITE_WIDTH, frameFromPresses, frameInFrontOf, frameTransform, keyCenterX, keyWidth, whitesBelow, type KeyboardFrame } from './keyboardFrame'
@@ -739,8 +741,9 @@ function StaffBoard({ song, sessionRef, centerX }: { song: Song; sessionRef: Rea
   )
 }
 
-function KeyboardOverlay({ frame, sessionRef, songRange, song, aligning }: OverlayProps & { songRange: [number, number] | null; song: Song | null; aligning: boolean }) {
+function KeyboardOverlay({ frame, sessionRef, songRange, song, aligning, celebrating }: OverlayProps & { songRange: [number, number] | null; song: Song | null; aligning: boolean; celebrating: boolean }) {
   const { position, quaternion } = useMemo(() => frameTransform(frame), [frame])
+  const season = useSeason()
   const lineRef = useRef<Mesh>(null)
   const [lo, hi] = songRange ?? [PIANO_LOW, PIANO_HIGH]
   const left = keyCenterX(frame, lo) - frame.whiteWidth
@@ -768,10 +771,11 @@ function KeyboardOverlay({ frame, sessionRef, songRange, song, aligning }: Overl
       ))}
       {songRange && (
         <>
-          {/* Waterfall backdrop and hit line */}
+          {season && <SeasonScene season={season} centerX={(left + right) / 2} celebrating={celebrating} />}
+          {/* Waterfall backdrop and hit line. Darker over scenery, so the notes stay easy to read. */}
           <mesh position={[(left + right) / 2, KEY.hitLineY + WATERFALL_HEIGHT / 2, KEY.waterfallZ - 0.006]} raycast={NO_RAYCAST}>
             <planeGeometry args={[right - left, WATERFALL_HEIGHT]} />
-            <meshBasicMaterial color="#120f1d" transparent opacity={0.55} depthWrite={false} />
+            <meshBasicMaterial color="#120f1d" transparent opacity={season ? 0.88 : 0.55} depthWrite={false} />
           </mesh>
           <mesh ref={lineRef} position={[(left + right) / 2, KEY.hitLineY, KEY.waterfallZ + 0.004]} raycast={NO_RAYCAST}>
             <planeGeometry args={[right - left, 0.003]} />
@@ -804,6 +808,7 @@ interface PanelButton {
 }
 
 function ButtonRow({ buttons, y, height = BTN_H, fontSize = 13 }: { buttons: PanelButton[]; y: number; height?: number; fontSize?: number }) {
+  const colors = useSeason()?.mr ?? DEFAULT_PANEL_COLORS
   const gap = 0.008
   const width = (PANEL_W - 0.04 - gap * (buttons.length - 1)) / buttons.length
   return (
@@ -815,8 +820,8 @@ function ButtonRow({ buttons, y, height = BTN_H, fontSize = 13 }: { buttons: Pan
           position={[-PANEL_W / 2 + 0.02 + width / 2 + i * (width + gap), y, 0.008]}
           width={width}
           height={height}
-          color={b.primary ? '#ff9f43' : b.active ? '#6a5aa8' : '#2b2647'}
-          hoverColor={b.primary ? '#ffb46b' : '#3b3460'}
+          color={b.primary ? '#ff9f43' : b.active ? colors.active : colors.button}
+          hoverColor={b.primary ? '#ffb46b' : b.active ? colors.activeHover : colors.buttonHover}
           textColor={b.primary ? '#2a1600' : '#ffffff'}
           fontSize={fontSize}
           disabledColor="#1d1a2b"
@@ -845,6 +850,7 @@ function Panel({
   rotationY: number
   height?: number
 }) {
+  const colors = useSeason()?.mr ?? DEFAULT_PANEL_COLORS
   const textHeight = height - rows.length * (BTN_H + 0.008) - 0.02
   const texture = useCardTexture(PANEL_W, textHeight, (s) => ({
     padding: s(16),
@@ -855,7 +861,7 @@ function Panel({
   return (
     <group position={position} rotation={[-0.15, rotationY, 0]}>
       <RoundedBox args={[PANEL_W, height, 0.01]} radius={0.014} smoothness={3}>
-        <meshBasicMaterial color="#14121f" transparent opacity={0.94} toneMapped={false} />
+        <meshBasicMaterial color={colors.panel} transparent opacity={0.94} toneMapped={false} />
       </RoundedBox>
       <mesh position={[0, height / 2 - textHeight / 2, 0.006]} raycast={NO_RAYCAST}>
         <planeGeometry args={[PANEL_W, textHeight]} />
@@ -1167,7 +1173,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
       <CalibrationListener />
       <AnchorManager />
       <TipMarkers />
-      {frame && phaseCal === 'ready' && <KeyboardOverlay frame={frame} sessionRef={sessionRef} songRange={songRange} song={song} aligning={aligning} />}
+      {frame && phaseCal === 'ready' && <KeyboardOverlay frame={frame} sessionRef={sessionRef} songRange={songRange} song={song} aligning={aligning} celebrating={phase === 'done' && (result?.stars ?? 0) >= 2} />}
       {phaseCal !== 'ready' ? (
         <FollowHead>
           <Panel title={title} status={status} body={body} rows={rows} position={ORIGIN} rotationY={0} />

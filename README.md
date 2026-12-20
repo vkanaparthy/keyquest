@@ -115,6 +115,12 @@ npm run preview    # serves dist/ at https://localhost:5174 to try it
 
 Host `dist/` on any static HTTPS server. The build includes a web app manifest (for installing and for Bubblewrap packaging) and a service worker generated in `vite.config.ts`. The service worker caches the app (about 1.4 MB; the desktop-only Quest emulator is left out), so after the first load KeyQuest starts and plays with no network. Pages load network-first, so a new release shows up the next time the headset is online. The AI coach needs the local model servers and the dev proxy, so in a production build it falls back to the built-in tips.
 
+## Seasonal themes
+
+**Settings → Theme** gives each player a look of their own: **Plain**, **Christmas**, **New Year**, or **Auto**, which follows the calendar (Christmas December 1–26, New Year December 27 to January 6). A theme changes the page colours and scenery, the confetti, and the panels in mixed reality, and puts a scene behind the piano.
+
+Themes never change the note colours, and nothing decorative is drawn over the keys or in front of the music. Movement is turned off if the device asks for reduced motion. To add a theme, describe it in `src/themes/seasons.ts`, draw it in `src/themes/scenery.ts`, and give it page colours in `src/styles.css`.
+
 ## Importing MIDI files
 
 On the main page, **My songs → Import MIDI** (or drag a `.mid` file onto that section) turns a MIDI file into a song you can play in every mode, in 2D and in mixed reality (**♫ Songs → My songs**).
@@ -146,6 +152,7 @@ src/content/lessons.ts            units, steps, songs, melody notation
 src/engine/playSession.ts         wait / practice / perform engine and scoring
 src/core/midi/                    MIDI file reader, and conversion to a KeyQuest song
 src/store/useSongLibrary.ts       imported songs (saved in localStorage)
+src/themes/                       seasonal themes: dates and colours, scenery, picker
 src/services/input.ts             Web MIDI, computer keyboard and on-screen keys as one input bus
 src/services/audio.ts             metronome, synth, Listen playback
 src/services/coach.ts             AI debrief + exercise generator, with built-in fallbacks

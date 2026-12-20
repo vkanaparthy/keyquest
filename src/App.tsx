@@ -8,6 +8,8 @@ import { ProfilesScreen } from './screens/ProfilesScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { StepScreen } from './screens/StepScreen'
 import { useActiveProfile, useAppStore } from './store/useAppStore'
+import { SeasonDecor } from './themes/SeasonDecor'
+import { useSeason } from './themes/seasons'
 
 // Loaded on demand: the 3D / XR code is large and only needed for mixed reality.
 const MRScreen = lazy(() => import('./mr/MRScreen'))
@@ -45,11 +47,13 @@ export default function App() {
     else synthNoteOff(event.midi)
   })
 
+  const season = useSeason()
   const needsProfile = screen.name !== 'profiles' && screen.name !== 'settings' && !profile
   const theme = profile?.kind === 'kid' ? 'theme-kid' : 'theme-adult'
 
   return (
-    <div className={`app ${theme}`}>
+    <div className={`app ${theme} ${season ? `season season-${season.id}` : ''}`}>
+      {(needsProfile || screen.name === 'profiles' || screen.name === 'map' || screen.name === 'settings') && <SeasonDecor quiet={!needsProfile && screen.name === 'map'} />}
       {(screen.name === 'profiles' || needsProfile) && <ProfilesScreen />}
       {!needsProfile && screen.name === 'map' && <MapScreen />}
       {!needsProfile && screen.name === 'step' && <StepScreen stepId={screen.stepId} />}

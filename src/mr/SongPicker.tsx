@@ -6,6 +6,7 @@ import { READING_LEVELS, isReadingLevelUnlocked, newReadingStepId, parseReadingS
 import { isUnlocked, useMyProgress, type StepProgress } from '../store/useAppStore'
 import { isImported, useSongLibrary } from '../store/useSongLibrary'
 import type { SongStep } from '../music/types'
+import { DEFAULT_PANEL_COLORS, useSeason } from '../themes/seasons'
 import { Button3D } from './Button3D'
 import { useCardTexture } from './canvasTexture'
 
@@ -134,6 +135,7 @@ export interface SongPickerProps {
 }
 
 export function SongPicker({ currentId, position, rotationY, onPick, onClose }: SongPickerProps) {
+  const colors = useSeason()?.mr ?? DEFAULT_PANEL_COLORS
   const progress = useMyProgress()
   const mine = useSongLibrary((s) => s.songs)
   const itemsFor = (t: Tab) =>
@@ -161,7 +163,7 @@ export function SongPicker({ currentId, position, rotationY, onPick, onClose }: 
   return (
     <group position={position} rotation={[-0.15, rotationY, 0]}>
       <RoundedBox args={[PICKER_W, PICKER_H, 0.01]} radius={0.014} smoothness={3}>
-        <meshBasicMaterial color="#14121f" transparent opacity={0.94} toneMapped={false} />
+        <meshBasicMaterial color={colors.panel} transparent opacity={0.94} toneMapped={false} />
       </RoundedBox>
 
       {TABS.map(({ tab: t, label }, i) => (
@@ -171,8 +173,8 @@ export function SongPicker({ currentId, position, rotationY, onPick, onClose }: 
           position={[-INNER_W / 2 + tabW / 2 + i * (tabW + GAP), TABS_Y, 0.008]}
           width={tabW}
           height={ROW_H}
-          color={tab === t ? '#6a5aa8' : '#2b2647'}
-          hoverColor={tab === t ? '#7a6abb' : '#3b3460'}
+          color={tab === t ? colors.active : colors.button}
+          hoverColor={tab === t ? colors.activeHover : colors.buttonHover}
           textColor="#ffffff"
           fontSize={15}
           fontWeight={700}
@@ -191,8 +193,8 @@ export function SongPicker({ currentId, position, rotationY, onPick, onClose }: 
           ]}
           width={CARD_W}
           height={CARD_H}
-          color={item.current ? '#8a5a1c' : '#2b2647'}
-          hoverColor={item.current ? '#a06c28' : '#3b3460'}
+          color={item.current ? '#8a5a1c' : colors.button}
+          hoverColor={item.current ? '#a06c28' : colors.buttonHover}
           disabledColor="#1d1a2b"
           textColor="#ffffff"
           fontSize={14}
@@ -210,8 +212,8 @@ export function SongPicker({ currentId, position, rotationY, onPick, onClose }: 
           position={[-INNER_W / 2 + navW / 2 + i * (navW + GAP), NAV_Y, 0.008]}
           width={navW}
           height={ROW_H}
-          color="#2b2647"
-          hoverColor="#3b3460"
+          color={colors.button}
+          hoverColor={colors.buttonHover}
           disabledColor="#1d1a2b"
           textColor="#ffffff"
           fontSize={13}

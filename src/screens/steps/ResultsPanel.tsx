@@ -4,6 +4,7 @@ import type { PlayResult } from '../../engine/playSession'
 import { PROVIDERS } from '../../services/localAiClient'
 import { coachFeedback, generateExercise, type CoachConfig, type CoachReply } from '../../services/coach'
 import type { PlayMode, Song } from '../../music/types'
+import { useSeason } from '../../themes/seasons'
 
 interface Props {
   result: PlayResult
@@ -30,6 +31,7 @@ function headline(stars: number, kid: boolean): string {
 export function ResultsPanel({ result, song, coach, kid, isExercise, onRetry, onNext, nextUnlocked, nextLabel = 'Next step →', onSwitchMode, onExercise }: Props) {
   const [reply, setReply] = useState<CoachReply | null>(null)
   const [making, setMaking] = useState(false)
+  const season = useSeason()
 
   useEffect(() => {
     const controller = new AbortController()
@@ -60,7 +62,7 @@ export function ResultsPanel({ result, song, coach, kid, isExercise, onRetry, on
 
   return (
     <div className="results">
-      {kid && result.stars >= 2 && <Confetti />}
+      {(kid || season) && result.stars >= 2 && <Confetti />}
       <div className="result-hero">
         <Stars count={result.stars} max={3} size="lg" />
         <h2>{headline(result.stars, kid)}</h2>
