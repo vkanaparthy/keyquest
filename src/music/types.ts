@@ -11,12 +11,17 @@ export interface SongNote {
   finger?: number
 }
 
+/** Major key signatures (a minor key uses its relative major's). */
+export type KeySignature = 'C' | 'G' | 'D' | 'A' | 'E' | 'B' | 'F#' | 'C#' | 'F' | 'Bb' | 'Eb' | 'Ab' | 'Db' | 'Gb' | 'Cb'
+
 export interface Song {
   id: string
   title: string
   bpm: number
   beatsPerBar: number
   notes: SongNote[]
+  /** Key signature for the staff (default C). */
+  key?: KeySignature
 }
 
 export type PlayMode = 'wait' | 'practice' | 'perform'

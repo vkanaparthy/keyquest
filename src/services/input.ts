@@ -3,9 +3,14 @@
  *  - MIDI from the piano (Web MIDI: USB or Bluetooth MIDI paired in macOS Audio MIDI Setup)
  *  - the computer keyboard (A W S E D F T G Y H U J K …), handy for testing without the piano
  *  - clicks/taps on the on-screen keyboard
- *  - "remote": the piano connected to another device (the Mac), relayed through the dev
- *    server to this one (the headset). See pianoRelay() in vite.config.ts.
+ *  - "remote": DEV ONLY. The piano connected to another device (e.g. a Mac running
+ *    `npm run dev`), relayed through the dev server to this one (the headset). See
+ *    pianoRelay() in vite.config.ts. Production builds read the piano directly over Web MIDI
+ *    (USB-C on the Quest), so the relay is compiled out.
  */
+
+/** True only under `npm run dev`: the dev-server piano relay exists only there. */
+export const RELAY_AVAILABLE = import.meta.env.DEV
 
 export type InputSource = 'midi' | 'computer' | 'screen' | 'remote'
 
@@ -144,7 +149,7 @@ interface RelayedNote {
 }
 
 function relay(type: 'on' | 'off', midi: number, velocity: number): void {
-  if (!state.shareMidi || !import.meta.hot) return
+  if (!RELAY_AVAILABLE || !state.shareMidi || !import.meta.hot) return
   import.meta.hot.send('keyquest:midi', { type, midi, velocity } satisfies RelayedNote)
 }
 
@@ -156,7 +161,7 @@ let relayInstalled = false
 
 /** Listens for notes relayed from other devices and for the connected-page count. */
 export function installRelay(): void {
-  if (relayInstalled || !import.meta.hot) return
+  if (!RELAY_AVAILABLE || relayInstalled || !import.meta.hot) return
   relayInstalled = true
   const hot = import.meta.hot
   hot.on('keyquest:midi', (data: RelayedNote) => {

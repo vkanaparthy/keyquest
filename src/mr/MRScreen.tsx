@@ -6,6 +6,7 @@ import { useStore } from 'zustand'
 import { TopBar } from '../components/Chrome'
 import { findStep } from '../content/lessons'
 import { useInputState } from '../hooks'
+import { RELAY_AVAILABLE } from '../services/input'
 import { useAppStore } from '../store/useAppStore'
 import { installQuestEmulator, isLocalhost } from './desktopEmulator'
 import { MRScene } from './MRScene'
@@ -60,8 +61,8 @@ export default function MRScreen({ stepId }: { stepId: string }) {
     setStarting(true)
     try {
       if (support === 'emulator') await installQuestEmulator()
-      // Each session starts with calibration (the headset's origin moves between sessions).
-      if (!preview) useMRStore.getState().restartCalibration()
+      // Each session restores the piano's saved anchor if there is one, otherwise calibrates.
+      if (!preview) useMRStore.getState().startSession()
       const started = await xrStore.enterAR()
       if (!started) throw new Error('The browser did not start a mixed-reality session.')
       setPreview(false)
@@ -94,7 +95,7 @@ export default function MRScreen({ stepId }: { stepId: string }) {
         className="mr-canvas"
         events={noEvents}
         gl={{ alpha: true, antialias: true }}
-        camera={{ position: [0, 1.15, 0.25], fov: 55, near: 0.01, far: 30 }}
+        camera={{ position: [-0.15, 1.2, 0.8], fov: 60, near: 0.01, far: 30 }}
         onCreated={({ gl, scene }) => {
           gl.setClearColor(0x000000, 0)
           scene.background = null
@@ -104,7 +105,7 @@ export default function MRScreen({ stepId }: { stepId: string }) {
         <PointerEvents />
         <XR store={xrStore}>
           {(preview || session) && <MRScene stepId={stepId} preview={preview && !session} onExit={exit} />}
-          {preview && !session && <OrbitControls target={[0, 0.72, -0.5]} makeDefault />}
+          {preview && !session && <OrbitControls target={[-0.15, 0.82, -0.5]} makeDefault />}
           {preview && !session && <gridHelper args={[4, 40, '#3a4255', '#222733']} />}
         </XR>
       </Canvas>
@@ -117,24 +118,31 @@ export default function MRScreen({ stepId }: { stepId: string }) {
               <h2>Play on your real piano, with notes falling onto the keys</h2>
               <ol className="help">
                 <li>
-                  <strong>On the Mac:</strong> keep KeyQuest open in Chrome at <code>https://localhost:5174</code> with the piano
-                  connected. It relays your playing to the headset.
+                  <strong>Plug in your piano:</strong> connect its USB port to the headset’s USB-C port and allow MIDI access if
+                  asked.
                 </li>
                 <li>
-                  <strong>On the Quest:</strong> open <code>https://&lt;your Mac’s IP&gt;:5174</code> in Meta Quest Browser and accept the
-                  certificate warning once.
+                  <strong>Use your hands:</strong> put the controllers down so hand tracking takes over, then press{' '}
+                  <em>Enter mixed reality</em>.
                 </li>
                 <li>
-                  <strong>In the headset:</strong> put the controllers down (hand tracking), press <em>Enter mixed reality</em>, then press
-                  the lowest and the highest white key of your piano with one finger to line everything up.
+                  <strong>Line up:</strong> press the lowest and then the highest white key of your piano with one index finger.
                 </li>
               </ol>
+              {RELAY_AVAILABLE && (
+                <details className="muted small">
+                  <summary>Developing with the piano on your computer?</summary>
+                  Keep KeyQuest open at <code>https://localhost:5174</code> on the computer with the piano connected; it relays your
+                  playing through the dev server. On the Quest, open <code>https://&lt;computer IP&gt;:5174</code> and accept the
+                  certificate warning once. This relay exists only under <code>npm run dev</code>.
+                </details>
+              )}
               <p className={pianoReady ? 'ok' : 'muted'}>
                 {pianoReady
                   ? input.remoteSeen
-                    ? '✓ Receiving your piano from the Mac.'
-                    : '✓ Piano connected to this device.'
-                  : 'Piano not detected yet: press a key on the piano. Notes appear here once the Mac relays them.'}
+                    ? '✓ Receiving your piano through the dev relay.'
+                    : '✓ Piano connected to this headset.'
+                  : 'Piano not detected yet: plug it into the headset’s USB-C port, then press a key.'}
               </p>
               <div className="row">
                 <button

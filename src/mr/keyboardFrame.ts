@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import { isBlackKey, pitchClass } from '../music/theory'
+import { PIANO_HIGH, isBlackKey, pitchClass } from '../music/theory'
 
 /**
  * Where the real piano is, in headset (world) coordinates.
@@ -18,6 +18,11 @@ export interface KeyboardFrame {
   refMidi: number
   /** Fine adjustment in local meters (x right, y up, z toward player). */
   nudge: [number, number, number]
+  /**
+   * Fine turn in radians about the vertical axis through the reference (lowest) key, so the
+   * left end stays put and the right end swings toward or away from the player.
+   */
+  yaw?: number
   /** True for the stand-in keyboard (no real piano lined up): virtual keys are drawn. */
   standIn?: boolean
 }
@@ -29,6 +34,15 @@ const WHITES_BELOW_PC = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6]
 export function whitesBelow(midi: number): number {
   return Math.floor(midi / 12) * 7 + WHITES_BELOW_PC[pitchClass(midi)]
 }
+
+/** White keys from the reference key up to the top of a full piano. */
+export function whitesToTop(frame: KeyboardFrame): number {
+  return Math.max(7, whitesBelow(PIANO_HIGH) - whitesBelow(frame.refMidi))
+}
+
+/** White keys outside this range (meters) aren't a real piano's. */
+export const MIN_WHITE_WIDTH = 0.019
+export const MAX_WHITE_WIDTH = 0.028
 
 /** Black keys sit a little off-centre between their white neighbours, like on a real piano. */
 const BLACK_NUDGE: Record<number, number> = { 1: -0.12, 3: 0.12, 6: -0.14, 8: 0, 10: 0.14 }
@@ -63,6 +77,7 @@ const UP = new Vector3(0, 1, 0)
 /** World position and rotation for the keyboard's local space (nudge included). */
 export function frameTransform(frame: KeyboardFrame): { position: Vector3; quaternion: Quaternion } {
   const right = new Vector3(...frame.right).setY(0).normalize()
+  if (frame.yaw) right.applyAxisAngle(UP, frame.yaw)
   const toward = new Vector3().crossVectors(right, UP).normalize()
   const quaternion = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(right, UP, toward))
   const position = new Vector3(...frame.origin)
@@ -72,8 +87,13 @@ export function frameTransform(frame: KeyboardFrame): { position: Vector3; quate
   return { position, quaternion }
 }
 
-/** A fingertip resting on a key is about this far above the key surface. */
+/** The index-tip joint sits about this far above the surface the finger pad touches. */
 const FINGER_PAD = 0.008
+/**
+ * Calibration samples the fingertip at its lowest point, with the key pressed down. A piano
+ * key's front edge dips about this much, so the resting key surface is this much higher.
+ */
+const KEY_DIP = 0.009
 
 export interface CalibrationPoint {
   position: Vector3
@@ -96,7 +116,7 @@ export function frameFromPresses(low: CalibrationPoint, high: CalibrationPoint):
   if (length < 0.05) return null
   const whiteWidth = length / whites
   const right = horizontal.normalize()
-  const y = (low.position.y + high.position.y) / 2 - FINGER_PAD
+  const y = (low.position.y + high.position.y) / 2 - FINGER_PAD + KEY_DIP
   const frame: KeyboardFrame = {
     origin: [low.position.x, y, low.position.z],
     right: [right.x, 0, right.z],
@@ -105,7 +125,7 @@ export function frameFromPresses(low: CalibrationPoint, high: CalibrationPoint):
     nudge: [0, 0, 0],
   }
   const mm = whiteWidth * 1000
-  return { frame, whiteWidthMm: Math.round(mm * 10) / 10, plausible: mm > 19 && mm < 28 }
+  return { frame, whiteWidthMm: Math.round(mm * 10) / 10, plausible: whiteWidth > MIN_WHITE_WIDTH && whiteWidth < MAX_WHITE_WIDTH }
 }
 
 /**

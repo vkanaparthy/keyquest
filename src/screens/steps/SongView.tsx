@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { KeyboardCanvas } from '../../components/KeyboardCanvas'
 import { PlaySession, type PlayResult } from '../../engine/playSession'
 import { useNoteEvents } from '../../hooks'
@@ -9,6 +9,9 @@ import type { PlayMode, Song, SongStep } from '../../music/types'
 import { ResultsPanel } from './ResultsPanel'
 import { useAppStore } from '../../store/useAppStore'
 
+// The staff (notation library + music font, ~1 MB) loads on first use.
+const StaffPanel = lazy(() => import('../../notation/StaffPanel'))
+
 interface Props {
   step: SongStep
   kid: boolean
@@ -17,6 +20,7 @@ interface Props {
   onComplete: (stars: number, accuracy: number) => void
   onNext: (() => void) | null
   nextUnlocked: boolean
+  nextLabel?: string
 }
 
 type Phase = 'idle' | 'playing' | 'paused' | 'listening' | 'done'
@@ -31,7 +35,7 @@ function defaultTempo(mode: PlayMode): number {
   return mode === 'practice' ? 0.7 : 1
 }
 
-export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, nextUnlocked }: Props) {
+export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, nextUnlocked, nextLabel }: Props) {
   const [exercise, setExercise] = useState<{ song: Song; note?: string } | null>(null)
   const song = exercise?.song ?? step.song
   const [mode, setMode] = useState<PlayMode>(step.defaultMode)
@@ -225,6 +229,10 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
         )}
       </div>
 
+      <Suspense fallback={<div className="staff-panel staff-loading" />}>
+        <StaffPanel song={song} sessionRef={sessionRef} />
+      </Suspense>
+
       <div className="roll-wrap">
         <KeyboardCanvas range={range} session={sessionRef.current} onFrame={onFrame} kid={kid} showNoteNames={showNoteNames} className="keyboard-canvas roll" />
         {phase === 'idle' && (
@@ -233,7 +241,7 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
               <strong>{modeInfo.hint}</strong>
             </p>
             <p className="muted">
-              Orange = right hand, blue = left hand. The number is the finger to use. Press <kbd>Space</kbd> or Start.
+              Orange = right hand, blue = left hand.{song.notes.some((n) => n.finger) ? ' The number is the finger to use.' : ''} Press <kbd>Space</kbd> or Start.
             </p>
             {mode !== 'wait' && !latencyCalibrated && (
               <p className="muted small calibrate-hint">
@@ -263,6 +271,7 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
               onRetry={start}
               onNext={onNext}
               nextUnlocked={nextUnlocked}
+              nextLabel={nextLabel}
               onSwitchMode={(m) => switchMode(m)}
               onExercise={(s, note) => {
                 setExercise({ song: s, note })

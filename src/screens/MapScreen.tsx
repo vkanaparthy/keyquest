@@ -1,5 +1,7 @@
 import { TopBar, Stars } from '../components/Chrome'
-import { UNITS, findStep } from '../content/lessons'
+import { ALL_STEPS, UNITS, findStep } from '../content/lessons'
+import { READING_LEVELS, isReadingLevelUnlocked, newReadingStepId, readingProgressKey } from '../core/drills/reading'
+import { MySongs } from './MySongs'
 import type { Step } from '../music/types'
 import { isUnlocked, nextUpStepId, totalStars, useActiveProfile, useAppStore, useMyProgress } from '../store/useAppStore'
 
@@ -17,6 +19,10 @@ export function MapScreen() {
   const next = findStep(nextId)
   const stars = totalStars(progress)
   const maxStars = UNITS.reduce((n, u) => n + u.steps.length * 3, 0)
+  // Mixed reality plays song steps. Open the furthest song the player has unlocked, or the
+  // first song if none is unlocked yet, so MR is reachable from the start.
+  const songs = ALL_STEPS.filter((e) => e.step.kind === 'song')
+  const mrStep = [...songs].reverse().find((e) => isUnlocked(e.step.id, progress)) ?? songs[0]
 
   return (
     <div className="screen map">
@@ -34,6 +40,16 @@ export function MapScreen() {
         <span className="chip" title="Days in a row you practised">
           🔥 {streak?.days ?? 0} day{streak?.days === 1 ? '' : 's'}
         </span>
+        {mrStep && (
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => go({ name: 'mr', stepId: mrStep.step.id })}
+            title={`Play “${mrStep.step.title}” with notes falling onto your real piano (Meta Quest)`}
+          >
+            🥽 Mixed reality
+          </button>
+        )}
         <button type="button" className="ghost" onClick={() => go({ name: 'free' })}>
           Free play
         </button>
@@ -55,6 +71,45 @@ export function MapScreen() {
             <span className="continue-go">Start →</span>
           </button>
         )}
+
+        <section className="unit reading-track">
+          <div className="unit-head">
+            <span className="unit-emoji">📖</span>
+            <div>
+              <h2>
+                <span className="muted">Track</span> {kid ? 'Note reading' : 'Reading'}
+              </h2>
+              <p className="muted small">Sight-reading drills, made fresh every time. 2 stars opens the next level.</p>
+            </div>
+            <span className="chip">
+              ★ {READING_LEVELS.reduce((n, l) => n + (progress[readingProgressKey(l.id)]?.stars ?? 0), 0)} / {READING_LEVELS.length * 3}
+            </span>
+          </div>
+          <div className="step-row">
+            {READING_LEVELS.map((level) => {
+              const unlocked = isReadingLevelUnlocked(level.id, progress)
+              const p = progress[readingProgressKey(level.id)]
+              return (
+                <button
+                  key={level.id}
+                  type="button"
+                  className={`step-tile ${unlocked ? '' : 'locked'}`}
+                  disabled={!unlocked}
+                  onClick={() => go({ name: 'step', stepId: newReadingStepId(level.id) })}
+                  title={level.summary}
+                >
+                  <span className="step-num">{level.id}</span>
+                  <span className="step-icon">{unlocked ? '📖' : '🔒'}</span>
+                  <span className="step-title">{level.title}</span>
+                  <span className="muted small">Drill</span>
+                  <Stars count={p?.stars ?? 0} size="sm" />
+                </button>
+              )
+            })}
+          </div>
+        </section>
+
+        <MySongs />
 
         {UNITS.map((unit) => {
           const unitStars = unit.steps.reduce((n, s) => n + (progress[s.id]?.stars ?? 0), 0)

@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { ALL_STEPS, STARS_TO_UNLOCK } from '../content/lessons'
+import { progressKeyFor } from '../core/drills/reading'
+import { isImported } from './useSongLibrary'
 import { isProvider, type Provider } from '../services/localAiClient'
 
 export type ProfileKind = 'kid' | 'adult'
@@ -150,9 +152,11 @@ export const useAppStore = create<AppState>()(
         })
       },
 
-      recordStep: (stepId, stars, accuracy) => {
+      recordStep: (stepIdOrDrill, stars, accuracy) => {
         const id = get().activeProfileId
         if (!id) return
+        // Generated drills are recorded under their level, e.g. "reading:R3".
+        const stepId = progressKeyFor(stepIdOrDrill)
         const mine = get().progress[id] ?? {}
         const prev = mine[stepId]
         const entry: StepProgress = {
@@ -231,5 +235,6 @@ export function nextUpStepId(progress: Record<string, StepProgress>): string {
 }
 
 export function totalStars(progress: Record<string, StepProgress>): number {
-  return Object.values(progress).reduce((sum, p) => sum + p.stars, 0)
+  // Your own songs keep their stars, but don't count towards the course.
+  return Object.entries(progress).reduce((sum, [id, p]) => sum + (isImported(id) ? 0 : p.stars), 0)
 }

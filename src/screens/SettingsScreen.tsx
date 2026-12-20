@@ -3,7 +3,7 @@ import { TopBar } from '../components/Chrome'
 import { LatencyCalibration } from '../components/LatencyCalibration'
 import { useInputState, useNoteEvents } from '../hooks'
 import { audioSettings, click, unlockAudio } from '../services/audio'
-import { COMPUTER_KEYMAP, connectMidi, selectMidiDevice, setComputerBase } from '../services/input'
+import { COMPUTER_KEYMAP, RELAY_AVAILABLE, connectMidi, selectMidiDevice, setComputerBase } from '../services/input'
 import { PROVIDERS, PROVIDER_ORDER, listModels, testConnection, type ConnectionReport, type Provider } from '../services/localAiClient'
 import { noteName } from '../music/theory'
 import { useActiveProfile, useAppStore } from '../store/useAppStore'
@@ -55,10 +55,10 @@ export function SettingsScreen() {
   }
 
   const midiStatusText: Record<typeof input.status, string> = {
-    unsupported: 'This browser has no Web MIDI. Use Google Chrome (or Edge) on your Mac.',
+    unsupported: 'This browser has no Web MIDI. On Meta Quest use Meta Quest Browser; on a computer use Chrome or Edge.',
     idle: 'Not connected yet.',
-    requesting: 'Waiting for permission… check for a prompt at the top of Chrome.',
-    denied: `MIDI access was blocked${input.error ? ` (${input.error})` : ''}. Allow it in Chrome’s site settings, then press Connect.`,
+    requesting: 'Waiting for permission… allow MIDI access when the browser asks.',
+    denied: `MIDI access was blocked${input.error ? ` (${input.error})` : ''}. Allow it in the browser’s site settings, then press Connect.`,
     ready: input.devices.length ? `${input.devices.length} MIDI input${input.devices.length === 1 ? '' : 's'} found.` : 'Connected, but no MIDI inputs found. Plug in or pair the piano.',
   }
 
@@ -107,28 +107,34 @@ export function SettingsScreen() {
               </span>
             )}
           </div>
+          {RELAY_AVAILABLE && (
           <div className="relay-box">
             <label className="toggle">
               <input type="checkbox" checked={settings.shareMidi} onChange={(e) => updateSettings({ shareMidi: e.target.checked })} />
-              Share this piano with the headset (and other open KeyQuest pages)
+              Share this piano with the headset (and other open KeyQuest pages on this dev server)
             </label>
             <span className="muted small">
-              {input.peers > 1 ? `${input.peers} KeyQuest pages connected to this Mac.` : 'No other KeyQuest page is connected right now.'}
+              {input.peers > 1 ? `${input.peers} KeyQuest pages connected to this dev server.` : 'No other KeyQuest page is connected right now.'}
               {input.remoteSeen ? ' Receiving notes from a piano on another device ✓' : ''}
+              {' (Development only: production builds read the piano directly.)'}
             </span>
           </div>
+          )}
           <details>
-            <summary>How to connect the NUVOLA-GX</summary>
+            <summary>How to connect your piano</summary>
             <ol className="help">
               <li>
-                <strong>USB cable</strong> (if your piano has a USB computer port): connect it to the Mac, then press <em>Refresh</em>.
+                <strong>On Meta Quest</strong>: plug the piano’s USB computer port into the headset’s USB-C port (use a USB-C cable or
+                adapter that matches your piano). Allow MIDI access when asked, then press <em>Refresh</em>. To keep the headset
+                charging while you play, use a USB-C hub with power pass-through.
               </li>
               <li>
-                <strong>Bluetooth MIDI</strong>: open <em>Audio MIDI Setup</em> on the Mac → <em>Window → Show MIDI Studio</em> → the
-                Bluetooth button in the toolbar → <em>Connect</em> next to the piano. Then press <em>Refresh</em> here.
+                <strong>On a computer</strong>: connect the piano over USB, then press <em>Refresh</em>. For Bluetooth MIDI on a Mac,
+                open <em>Audio MIDI Setup</em> → <em>Window → Show MIDI Studio</em> → the Bluetooth button → <em>Connect</em> next
+                to the piano.
               </li>
-              <li>Close the Roland Piano App on your phone or tablet: the piano’s Bluetooth MIDI can only talk to one device at a time.</li>
-              <li>Use Google Chrome. Safari doesn’t support Web MIDI.</li>
+              <li>Bluetooth pianos (like the NUVOLA-GX) talk to one device at a time: close the maker’s piano app on your phone or tablet first.</li>
+              <li>Safari doesn’t support Web MIDI. Use Meta Quest Browser, Chrome or Edge.</li>
             </ol>
           </details>
         </section>

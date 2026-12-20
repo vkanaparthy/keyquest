@@ -1,6 +1,8 @@
 import { useCallback, useMemo } from 'react'
 import { Stars, TopBar } from '../components/Chrome'
 import { findStep, nextStepId } from '../content/lessons'
+import { newReadingStepId, parseReadingStepId, progressKeyFor } from '../core/drills/reading'
+import { isImported } from '../store/useSongLibrary'
 import type { CoachConfig } from '../services/coach'
 import { isUnlocked, useActiveProfile, useAppStore, useMyProgress } from '../store/useAppStore'
 import { GameView } from './steps/GameView'
@@ -37,9 +39,14 @@ export function StepScreen({ stepId }: { stepId: string }) {
 
   const { unit, step, index } = entry
   const kid = profile.kind === 'kid'
+  const drill = parseReadingStepId(stepId)
   const next = nextStepId(stepId)
-  const nextUnlocked = next ? isUnlocked(next, progress) : false
-  const onNext = next ? () => go({ name: 'step', stepId: next }) : null
+  const nextUnlocked = drill ? true : next ? isUnlocked(next, progress) : false
+  const onNext = drill
+    ? () => go({ name: 'step', stepId: newReadingStepId(drill.level) })
+    : next
+      ? () => go({ name: 'step', stepId: next })
+      : null
 
   return (
     <div className={`screen step-screen kind-${step.kind}`}>
@@ -48,13 +55,13 @@ export function StepScreen({ stepId }: { stepId: string }) {
         title={
           <span>
             <span className="muted">
-              {unit.emoji} Unit {unit.number} · {index + 1}/{unit.steps.length}
+              {drill ? `${unit.emoji} Reading` : isImported(stepId) ? `${unit.emoji} ${unit.title}` : `${unit.emoji} Unit ${unit.number} · ${index + 1}/${unit.steps.length}`}
             </span>{' '}
             {step.title}
           </span>
         }
       >
-        <Stars count={progress[stepId]?.stars ?? 0} size="sm" />
+        <Stars count={progress[progressKeyFor(stepId)]?.stars ?? 0} size="sm" />
       </TopBar>
       <main className="step-body" key={stepId}>
         {step.kind === 'intro' && (
@@ -81,6 +88,7 @@ export function StepScreen({ stepId }: { stepId: string }) {
             onComplete={onComplete}
             onNext={onNext}
             nextUnlocked={nextUnlocked}
+            nextLabel={drill ? 'New drill →' : undefined}
           />
         )}
       </main>

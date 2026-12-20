@@ -1,5 +1,7 @@
 import { MIDDLE_C, parseNote } from '../music/theory'
 import type { FingerStep, Hand, Song, SongNote, SongStep, Step, Unit } from '../music/types'
+import { importedEntry } from '../store/useSongLibrary'
+import { READING_LEVELS, generateReadingDrill, parseReadingStepId } from '../core/drills/reading'
 
 /* ------------------------------------------------------------------ */
 /* Tiny melody notation                                               */
@@ -724,8 +726,42 @@ export const ALL_STEPS: Array<{ unit: Unit; step: Step; index: number }> = UNITS
   unit.steps.map((step, index) => ({ unit, step, index })),
 )
 
+/** The Reading track's drills are generated, so they live outside UNITS. */
+export const READING_UNIT: Unit = {
+  id: 'reading',
+  number: 0,
+  title: 'Reading',
+  kidTitle: 'Note reading',
+  emoji: '📖',
+  summary: 'Generated sight-reading drills: a new one every time.',
+  steps: [],
+}
+
+const readingEntries = new Map<string, { unit: Unit; step: Step; index: number }>()
+
+/** Builds (once, then cached) the step for a drill id like "reading:R3:12345". */
+function readingEntry(stepId: string): { unit: Unit; step: Step; index: number } | undefined {
+  const cached = readingEntries.get(stepId)
+  if (cached) return cached
+  const parsed = parseReadingStepId(stepId)
+  if (!parsed) return undefined
+  const drill = generateReadingDrill(parsed.level, parsed.seed)
+  const where = drill.key === 'G' ? `${drill.positionName}, key of G` : drill.positionName
+  const step: SongStep = {
+    id: stepId,
+    kind: 'song',
+    title: drill.song.title,
+    text: `${drill.level.instructions} (${where}.)`,
+    song: drill.song,
+    defaultMode: 'wait',
+  }
+  const entry = { unit: READING_UNIT, step, index: READING_LEVELS.indexOf(drill.level) }
+  readingEntries.set(stepId, entry)
+  return entry
+}
+
 export function findStep(stepId: string): { unit: Unit; step: Step; index: number } | undefined {
-  return ALL_STEPS.find((entry) => entry.step.id === stepId)
+  return ALL_STEPS.find((entry) => entry.step.id === stepId) ?? readingEntry(stepId) ?? importedEntry(stepId)
 }
 
 export function nextStepId(stepId: string): string | null {
