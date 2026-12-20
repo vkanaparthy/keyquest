@@ -4,6 +4,8 @@ import type { Vector3 } from 'three'
 import { ALL_STEPS, STARS_TO_UNLOCK } from '../content/lessons'
 import { READING_LEVELS, isReadingLevelUnlocked, newReadingStepId, parseReadingStepId, readingProgressKey } from '../core/drills/reading'
 import { isUnlocked, useMyProgress, type StepProgress } from '../store/useAppStore'
+import { isImported, useSongLibrary } from '../store/useSongLibrary'
+import type { SongStep } from '../music/types'
 import { Button3D } from './Button3D'
 import { useCardTexture } from './canvasTexture'
 
@@ -13,11 +15,12 @@ import { useCardTexture } from './canvasTexture'
  * the lesson map.
  */
 
-type Tab = 'songs' | 'reading'
+type Tab = 'songs' | 'reading' | 'mine'
 
 const TABS: Array<{ tab: Tab; label: string }> = [
   { tab: 'songs', label: 'Songs' },
   { tab: 'reading', label: 'Reading' },
+  { tab: 'mine', label: 'My songs' },
 ]
 
 interface Item {
@@ -88,8 +91,20 @@ function readingItems(progress: Record<string, StepProgress>, currentId: string)
   })
 }
 
+function myItems(songs: SongStep[], progress: Record<string, StepProgress>, currentId: string): Item[] {
+  return songs.map((step) => ({
+    key: step.id,
+    title: step.title,
+    detail: `${step.song.bpm} BPM · ${starText(progress[step.id]?.stars ?? 0)}`,
+    unlocked: true,
+    current: step.id === currentId,
+    stepId: () => step.id,
+  }))
+}
+
 function hintText(tab: Tab, page: number, pages: number): string {
   const where = pages > 1 ? `Page ${page + 1} of ${pages} · ` : ''
+  if (tab === 'mine') return pages === 0 ? 'No songs yet. Import MIDI files on the main page.' : `${where}Import more on the main page.`
   return `${where}${STARS_TO_UNLOCK} stars open the next one.${tab === 'songs' ? ' Lessons and key games are on the main page.' : ''}`
 }
 
@@ -120,8 +135,10 @@ export interface SongPickerProps {
 
 export function SongPicker({ currentId, position, rotationY, onPick, onClose }: SongPickerProps) {
   const progress = useMyProgress()
-  const itemsFor = (t: Tab) => (t === 'songs' ? songItems(progress, currentId) : readingItems(progress, currentId))
-  const [tab, setTab] = useState<Tab>(() => (parseReadingStepId(currentId) ? 'reading' : 'songs'))
+  const mine = useSongLibrary((s) => s.songs)
+  const itemsFor = (t: Tab) =>
+    t === 'songs' ? songItems(progress, currentId) : t === 'reading' ? readingItems(progress, currentId) : myItems(mine, progress, currentId)
+  const [tab, setTab] = useState<Tab>(() => (parseReadingStepId(currentId) ? 'reading' : isImported(currentId) ? 'mine' : 'songs'))
   const [page, setPage] = useState(() => pageOfCurrent(itemsFor(tab)))
 
   const items = itemsFor(tab)
@@ -133,7 +150,7 @@ export function SongPicker({ currentId, position, rotationY, onPick, onClose }: 
     setPage(pageOfCurrent(itemsFor(t)))
   }
 
-  const tabW = (INNER_W - GAP) / 2
+  const tabW = (INNER_W - GAP * 2) / 3
   const navW = (INNER_W - GAP * 2) / 3
   const nav = [
     { label: '◀ Back', onClick: () => setPage(page - 1), disabled: page === 0 },

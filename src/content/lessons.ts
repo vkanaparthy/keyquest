@@ -1,5 +1,6 @@
 import { MIDDLE_C, parseNote } from '../music/theory'
 import type { FingerStep, Hand, Song, SongNote, SongStep, Step, Unit } from '../music/types'
+import { importedEntry } from '../store/useSongLibrary'
 import { READING_LEVELS, generateReadingDrill, parseReadingStepId } from '../core/drills/reading'
 
 /* ------------------------------------------------------------------ */
@@ -760,7 +761,7 @@ function readingEntry(stepId: string): { unit: Unit; step: Step; index: number }
 }
 
 export function findStep(stepId: string): { unit: Unit; step: Step; index: number } | undefined {
-  return ALL_STEPS.find((entry) => entry.step.id === stepId) ?? readingEntry(stepId)
+  return ALL_STEPS.find((entry) => entry.step.id === stepId) ?? readingEntry(stepId) ?? importedEntry(stepId)
 }
 
 export function nextStepId(stepId: string): string | null {

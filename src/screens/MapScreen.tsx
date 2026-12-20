@@ -1,6 +1,7 @@
 import { TopBar, Stars } from '../components/Chrome'
 import { ALL_STEPS, UNITS, findStep } from '../content/lessons'
 import { READING_LEVELS, isReadingLevelUnlocked, newReadingStepId, readingProgressKey } from '../core/drills/reading'
+import { MySongs } from './MySongs'
 import type { Step } from '../music/types'
 import { isUnlocked, nextUpStepId, totalStars, useActiveProfile, useAppStore, useMyProgress } from '../store/useAppStore'
 
@@ -107,6 +108,8 @@ export function MapScreen() {
             })}
           </div>
         </section>
+
+        <MySongs />
 
         {UNITS.map((unit) => {
           const unitStars = unit.steps.reduce((n, s) => n + (progress[s.id]?.stars ?? 0), 0)

@@ -115,7 +115,17 @@ npm run preview    # serves dist/ at https://localhost:5174 to try it
 
 Host `dist/` on any static HTTPS server. The build includes a web app manifest (for installing and for Bubblewrap packaging) and a service worker generated in `vite.config.ts`. The service worker caches the app (about 1.4 MB; the desktop-only Quest emulator is left out), so after the first load KeyQuest starts and plays with no network. Pages load network-first, so a new release shows up the next time the headset is online. The AI coach needs the local model servers and the dev proxy, so in a production build it falls back to the built-in tips.
 
-## Adding songs
+## Importing MIDI files
+
+On the main page, **My songs → Import MIDI** (or drag a `.mid` file onto that section) turns a MIDI file into a song you can play in every mode, in 2D and in mixed reality (**♫ Songs → My songs**).
+
+- Choose which part each hand plays. KeyQuest suggests a choice, and can split a single part between the hands.
+- Files exported from notation software work best. Timing is rounded to sixteenth notes, so triplets and live recordings are approximate.
+- One steady tempo and one time signature are used. Songs longer than 4,000 notes are cut at a bar line.
+- MIDI files don't contain finger numbers, so imported songs don't show them.
+- Songs are saved in the browser on that device. To play one in the headset, import it in Quest Browser; clearing the site's data deletes it.
+
+## Adding songs to the course
 
 Lessons live in `src/content/lessons.ts`. Melodies use a short text notation:
 
@@ -134,6 +144,8 @@ vite.config.ts                    HTTPS dev server (port 5174), /api/muse + /api
 public/                           web app manifest and icons
 src/content/lessons.ts            units, steps, songs, melody notation
 src/engine/playSession.ts         wait / practice / perform engine and scoring
+src/core/midi/                    MIDI file reader, and conversion to a KeyQuest song
+src/store/useSongLibrary.ts       imported songs (saved in localStorage)
 src/services/input.ts             Web MIDI, computer keyboard and on-screen keys as one input bus
 src/services/audio.ts             metronome, synth, Listen playback
 src/services/coach.ts             AI debrief + exercise generator, with built-in fallbacks

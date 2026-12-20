@@ -553,6 +553,8 @@ function KeyGlows({ frame, sessionRef }: OverlayProps) {
   )
 }
 
+const STRETCH_BEATS = 8
+
 function Waterfall({ frame, sessionRef }: OverlayProps) {
   const session = sessionRef.current
   const groupRefs = useRef<Array<Group | null>>([])
@@ -567,11 +569,23 @@ function Waterfall({ frame, sessionRef }: OverlayProps) {
     [],
   )
 
+  // Only the notes around the playhead get 3D objects: imported songs can have thousands.
+  const [stretch, setStretch] = useState(0)
+  const visible = useMemo(() => {
+    if (!session) return []
+    const from = stretch * STRETCH_BEATS
+    const ahead = WATERFALL_HEIGHT / (METERS_PER_SECOND * session.secPerBeat)
+    const to = from + STRETCH_BEATS + ahead + 1
+    return session.song.notes.map((note, i) => ({ note, i })).filter(({ note }) => note.start < to && note.start + note.dur > from - 1)
+  }, [session, stretch])
+
   useFrame(() => {
     const s = sessionRef.current
     if (!s) return
+    const now = Math.floor(s.beat / STRETCH_BEATS)
+    if (now !== stretch) setStretch(now)
     const metersPerBeat = METERS_PER_SECOND * s.secPerBeat
-    s.song.notes.forEach((note, i) => {
+    visible.forEach(({ note, i }) => {
       const group = groupRefs.current[i]
       const bar = barRefs.current[i]
       if (!group || !bar) return
@@ -587,6 +601,7 @@ function Waterfall({ frame, sessionRef }: OverlayProps) {
       bar.scale.y = visibleTop - visibleBottom
       bar.position.y = (visibleTop - visibleBottom) / 2
       const j = s.judgements[i]
+      if (!j) return
       bar.material = j.status === 'hit' ? materials.hit : j.status === 'missed' ? materials.missed : materials[note.hand]
     })
   })
@@ -594,7 +609,7 @@ function Waterfall({ frame, sessionRef }: OverlayProps) {
   if (!session) return null
   return (
     <group position={[0, 0, KEY.waterfallZ]}>
-      {session.song.notes.map((note, i) => {
+      {visible.map(({ note, i }) => {
         const w = keyWidth(frame, note.midi) * 0.9
         return (
           <group
@@ -1057,7 +1072,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
           ? `${mode === 'wait' ? 'The music waits for each note.' : 'Keep going, even after a slip!'}`
           : showNudge
             ? 'Adjust: first line up the LEFT end with ◀ ▶, Closer and Farther. Then use ↺ ↻ to swing the right end onto its keys, and ▲ ▼ for height.'
-            : `${kid && step.kidText ? step.kidText : step.text}\n\nOrange = right hand, blue = left hand. Notes fall onto your keys; the number is the finger.`
+            : `${kid && step.kidText ? step.kidText : step.text}\n\nOrange = right hand, blue = left hand. Notes fall onto your keys${song.notes.some((n) => n.finger) ? '; the number is the finger' : ''}.`
     if (calibrationNote && phase === 'idle') status = calibrationNote
     rows =
       phase === 'idle'

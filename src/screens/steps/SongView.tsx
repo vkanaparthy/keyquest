@@ -241,7 +241,7 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
               <strong>{modeInfo.hint}</strong>
             </p>
             <p className="muted">
-              Orange = right hand, blue = left hand. The number is the finger to use. Press <kbd>Space</kbd> or Start.
+              Orange = right hand, blue = left hand.{song.notes.some((n) => n.finger) ? ' The number is the finger to use.' : ''} Press <kbd>Space</kbd> or Start.
             </p>
             {mode !== 'wait' && !latencyCalibrated && (
               <p className="muted small calibrate-hint">

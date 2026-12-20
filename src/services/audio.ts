@@ -122,6 +122,8 @@ export function synthNoteOff(midi: number): void {
   liveVoices.delete(midi)
 }
 
+const PLAY_AHEAD_S = 0.4
+
 let playbackStop: (() => void) | null = null
 
 /**
@@ -135,17 +137,23 @@ export function playSong(song: Song, tempoScale: number, onBeat?: (beat: number)
   const secPerBeat = 60 / (song.bpm * tempoScale)
   const t0 = c.currentTime + 0.15
   const voices: Voice[] = []
-  for (const note of song.notes) {
-    const voice = startVoice(note.midi, 80, t0 + note.start * secPerBeat)
-    if (voice) {
+  // Notes are started a moment ahead rather than all at once: long songs have thousands.
+  let next = 0
+  const schedule = () => {
+    while (next < song.notes.length && t0 + song.notes[next].start * secPerBeat < c.currentTime + PLAY_AHEAD_S) {
+      const note = song.notes[next++]
+      const voice = startVoice(note.midi, 80, t0 + note.start * secPerBeat)
+      if (!voice) continue
       voice.stop(t0 + (note.start + note.dur) * secPerBeat - 0.03)
       voices.push(voice)
     }
   }
+  schedule()
   const endBeat = Math.max(0, ...song.notes.map((n) => n.start + n.dur))
   return new Promise((resolve) => {
     let raf = 0
     const tick = () => {
+      schedule()
       const beat = (c.currentTime - t0) / secPerBeat
       onBeat?.(beat)
       if (beat >= endBeat + 0.25) {

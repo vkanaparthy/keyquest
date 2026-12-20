@@ -1290,3 +1290,47 @@ body.in-xr {
   pointer-events: none;
   display: none;
 }
+
+/* ---------------- imported songs ---------------- */
+
+.my-songs.dragging {
+  outline: 2px dashed var(--right);
+  outline-offset: 10px;
+  border-radius: var(--radius);
+}
+
+.my-song {
+  position: relative;
+  display: flex;
+}
+
+.my-song .step-tile {
+  flex: 1;
+  min-width: 0;
+}
+
+.my-song .step-title {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.delete-song {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 4px 10px;
+  border: none;
+  color: var(--muted);
+}
+
+.import-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.import-parts strong {
+  color: var(--text);
+}

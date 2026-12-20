@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { Stars, TopBar } from '../components/Chrome'
 import { findStep, nextStepId } from '../content/lessons'
 import { newReadingStepId, parseReadingStepId, progressKeyFor } from '../core/drills/reading'
+import { isImported } from '../store/useSongLibrary'
 import type { CoachConfig } from '../services/coach'
 import { isUnlocked, useActiveProfile, useAppStore, useMyProgress } from '../store/useAppStore'
 import { GameView } from './steps/GameView'
@@ -54,7 +55,7 @@ export function StepScreen({ stepId }: { stepId: string }) {
         title={
           <span>
             <span className="muted">
-              {drill ? `${unit.emoji} Reading` : `${unit.emoji} Unit ${unit.number} · ${index + 1}/${unit.steps.length}`}
+              {drill ? `${unit.emoji} Reading` : isImported(stepId) ? `${unit.emoji} ${unit.title}` : `${unit.emoji} Unit ${unit.number} · ${index + 1}/${unit.steps.length}`}
             </span>{' '}
             {step.title}
           </span>

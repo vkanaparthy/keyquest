@@ -46,6 +46,8 @@ export interface HandStats {
 export interface PlayResult {
   songId: string
   songTitle: string
+  /** The song has finger numbers (imported songs don't). */
+  hasFingers: boolean
   mode: PlayMode
   tempoScale: number
   bpm: number
@@ -372,6 +374,7 @@ export class PlaySession {
     return {
       songId: song.id,
       songTitle: song.title,
+      hasFingers: song.notes.some((n) => n.finger),
       mode,
       tempoScale: this.tempoScale,
       bpm: Math.round(song.bpm * this.tempoScale),

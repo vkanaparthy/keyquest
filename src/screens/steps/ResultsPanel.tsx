@@ -95,20 +95,23 @@ export function ResultsPanel({ result, song, coach, kid, isExercise, onRetry, on
         </div>
         <p className={reply ? '' : 'thinking'}>{reply ? reply.text : kid ? 'Hmm, let me think about your playing…' : 'Listening back to your run…'}</p>
         {reply?.note && <p className="muted small">{reply.note}</p>}
-        <button
-          type="button"
-          className="ghost"
-          disabled={making}
-          onClick={() => {
-            setMaking(true)
-            void generateExercise(result, song, coach).then((ex) => {
-              setMaking(false)
-              onExercise(ex.song, ex.note)
-            })
-          }}
-        >
-          {making ? 'Writing an exercise…' : kid ? '🎯 Make me a practice game' : '🎯 Make me an exercise'}
-        </button>
+        {/* Exercises are written for a song's five-finger position, which needs finger numbers. */}
+        {result.hasFingers && (
+          <button
+            type="button"
+            className="ghost"
+            disabled={making}
+            onClick={() => {
+              setMaking(true)
+              void generateExercise(result, song, coach).then((ex) => {
+                setMaking(false)
+                onExercise(ex.song, ex.note)
+              })
+            }}
+          >
+            {making ? 'Writing an exercise…' : kid ? '🎯 Make me a practice game' : '🎯 Make me an exercise'}
+          </button>
+        )}
       </div>
 
       {suggestion && (

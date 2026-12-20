@@ -33,6 +33,7 @@ export function describeResult(result: PlayResult): string {
   lines.push(`Song: ${result.songTitle}. ${MODE_LABEL[result.mode]} at ${result.bpm} BPM (${Math.round(result.tempoScale * 100)}% speed).`)
   lines.push(`Score: ${result.accuracy}% accuracy, ${result.stars} of ${result.maxStars} possible stars.`)
   lines.push(`Notes: ${result.hits} of ${result.total} played correctly, ${result.missed} missed, ${result.wrongPresses} wrong keys pressed.`)
+  if (!result.hasFingers) lines.push('This song has no finger numbers, so don’t mention them.')
   for (const hand of ['R', 'L'] as Hand[]) {
     const h = result.perHand[hand]
     if (h.total > 0) lines.push(`${hand === 'R' ? 'Right' : 'Left'} hand: ${h.hit}/${h.total} correct.`)
@@ -104,8 +105,8 @@ export function builtinTips(result: PlayResult, kind: ProfileKind, name: string)
   } else if (swaps.length > 0) {
     const w = swaps[0]
     fix = kid
-      ? `Watch out for ${noteName(w.expected!)}: you played ${noteName(w.midi)} instead. Look at the finger number on the falling bar.`
-      : `The most common slip was ${noteName(w.midi)} instead of ${noteName(w.expected!)}. Check the finger number and keep your hand in position.`
+      ? `Watch out for ${noteName(w.expected!)}: you played ${noteName(w.midi)} instead.${result.hasFingers ? ' Look at the finger number on the falling bar.' : ' Go slowly and look before you press!'}`
+      : `The most common slip was ${noteName(w.midi)} instead of ${noteName(w.expected!)}. ${result.hasFingers ? 'Check the finger number and keep your hand in position.' : 'Slow down there and find the key before you press it.'}`
   } else if (result.shortHolds > 0) {
     fix = kid
       ? 'Keep your finger down on the long notes until the bar goes all the way past the line.'

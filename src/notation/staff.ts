@@ -22,11 +22,11 @@ import {
   Stave,
   StaveConnector,
   StaveNote,
+  StaveTie,
   Voice,
 } from 'vexflow/bravura'
-import type { Hand, Song, SongNote } from '../music/types'
-
-export type KeySignature = 'C' | 'G' | 'F'
+import { scaleSpelling, sharpsIn } from '../music/keys'
+import type { Hand, KeySignature, Song, SongNote } from '../music/types'
 
 /** How a note is coloured: by result, or as "play this next" in its hand's colour. */
 export type NoteMark = 'pending' | 'next' | 'hit' | 'missed'
@@ -65,6 +65,9 @@ const DURATION_CODES: Array<[number, string, boolean]> = [
   [0.25, '16', false],
 ]
 
+/** Leftovers shorter than this can't be written, so they're dropped. */
+const GRID_SLACK = 0.2
+
 /** Largest written value that fits in `beats`. */
 function fitDuration(beats: number): [number, string, boolean] {
   for (const d of DURATION_CODES) if (d[0] <= beats + 1e-6) return d
@@ -73,23 +76,55 @@ function fitDuration(beats: number): [number, string, boolean] {
 
 const SHARP_SPELLING = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b']
 const FLAT_SPELLING = ['c', 'db', 'd', 'eb', 'e', 'f', 'gb', 'g', 'ab', 'a', 'bb', 'b']
-const KEY_ACCIDENTALS: Record<KeySignature, Record<string, string>> = { C: {}, G: { f: '#' }, F: { b: 'b' } }
 
-/** VexFlow key ("f#/4") and the accidental to print, if the key signature doesn't cover it. */
-function spell(midi: number, key: KeySignature): { vfKey: string; accidental: string | null } {
-  const names = key === 'F' ? FLAT_SPELLING : SHARP_SPELLING
-  const name = names[((midi % 12) + 12) % 12]
-  const octave = Math.floor(midi / 12) - 1
-  const letter = name[0]
-  const acc = name.slice(1)
-  const inKey = KEY_ACCIDENTALS[key][letter] ?? ''
-  return { vfKey: `${name}/${octave}`, accidental: acc === inKey ? null : acc || 'n' }
+/** VexFlow key ("f#/4"): the key signature's own spelling if the note is in the key. */
+function spell(midi: number, key: KeySignature): string {
+  const pc = ((midi % 12) + 12) % 12
+  const name = scaleSpelling(key).get(pc) ?? (sharpsIn(key) < 0 ? FLAT_SPELLING : SHARP_SPELLING)[pc]
+  // C flat belongs to the octave above the key it sits on, and B sharp to the one below.
+  const octave = Math.floor(midi / 12) - 1 + (name === 'cb' ? 1 : name === 'b#' ? -1 : 0)
+  return `${name}/${octave}`
 }
 
+/** Notes of one hand that start together, and how long they're written for. */
 interface Group {
   start: number
-  dur: number
+  /** When the next note of this hand starts, or the notes end, whichever is first. */
+  end: number
   notes: Array<{ note: SongNote; index: number }>
+}
+
+/** Groups one hand's notes into chords. One line of music per hand: a held note is cut short by the next. */
+function groupNotes(song: Song, hand: Hand): Group[] {
+  const groups: Group[] = []
+  song.notes
+    .map((note, index) => ({ note, index }))
+    .filter((n) => n.note.hand === hand)
+    .sort((a, b) => a.note.start - b.note.start)
+    .forEach((n) => {
+      const last = groups[groups.length - 1]
+      const end = n.note.start + n.note.dur
+      if (last && Math.abs(last.start - n.note.start) < 1e-6) {
+        last.notes.push(n)
+        last.end = Math.max(last.end, end)
+      } else groups.push({ start: n.note.start, end, notes: [n] })
+    })
+  groups.forEach((g, i) => {
+    g.notes.sort((a, b) => a.note.midi - b.note.midi)
+    if (i + 1 < groups.length) g.end = Math.min(g.end, groups[i + 1].start)
+  })
+  return groups
+}
+
+interface BarVoice {
+  voice: Voice
+  beams: Beam[]
+  onsets: Array<{ beat: number; note: StaveNote }>
+  /** Pairs of written notes that are one held note. */
+  ties: Array<[StaveNote, StaveNote]>
+  /** First note, if it's held over from the bar before; last note, if it's held into the next. */
+  carriedIn: StaveNote | null
+  carriedOut: StaveNote | null
 }
 
 export class GrandStaff {
@@ -99,6 +134,7 @@ export class GrandStaff {
   private song: Song | null = null
   private key: KeySignature = 'C'
   private totalBars = 1
+  private groups: Record<Hand, Group[]> = { R: [], L: [] }
   private signature = ''
   /** Playhead anchor points for the drawn line: [beat, x in canvas px], sorted by beat. */
   private points: Array<[number, number]> = []
@@ -119,6 +155,7 @@ export class GrandStaff {
     this.song = song
     this.key = key
     const end = Math.max(song.beatsPerBar, ...song.notes.map((n) => n.start + n.dur))
+    this.groups = { R: groupNotes(song, 'R'), L: groupNotes(song, 'L') }
     this.totalBars = Math.max(1, Math.ceil(end / song.beatsPerBar - 1e-6))
     this.signature = ''
   }
@@ -146,7 +183,7 @@ export class GrandStaff {
     const { firstBar, lastBar } = this.lineBars(line)
     const bpb = this.song.beatsPerBar
     const visible = this.song.notes
-      .map((n, i) => (n.start >= firstBar * bpb && n.start < (lastBar + 1) * bpb ? marks[i] ?? 'pending' : ''))
+      .map((n, i) => (n.start + n.dur > firstBar * bpb && n.start < (lastBar + 1) * bpb ? marks[i] ?? 'pending' : ''))
       .join('')
     const signature = `${line}|${this.opts.fingers}|${visible}`
     if (signature === this.signature) return false
@@ -204,11 +241,13 @@ export class GrandStaff {
     const logicalWidth = this.canvas.width / this.scale
     const { firstBar, lastBar } = this.lineBars(line)
     const bars = this.opts.barsPerLine
-    const firstExtra = line === 0 ? (this.key === 'C' ? 78 : 92) : 40
+    const signs = Math.abs(sharpsIn(this.key))
+    const firstExtra = (line === 0 ? 78 + (signs ? 4 : 0) : 30) + signs * 10
     const barWidth = (logicalWidth - 2 * MARGIN_X - firstExtra) / bars
     const bpb = song.beatsPerBar
     this.points = []
 
+    const held: Record<Hand, StaveNote | null> = { R: null, L: null }
     let x = MARGIN_X
     for (let bar = firstBar; bar <= lastBar; bar++) {
       const first = bar === firstBar
@@ -243,6 +282,13 @@ export class GrandStaff {
       tv.voice.draw(ctx, treble)
       bv.voice.draw(ctx, bass)
       for (const beam of [...tv.beams, ...bv.beams]) beam.setContext(ctx).draw()
+      for (const [hand, v] of [['R', tv], ['L', bv]] as Array<[Hand, BarVoice]>) {
+        for (const [from, to] of v.ties) drawTie(ctx, from, to)
+        if (v.carriedIn) drawTie(ctx, held[hand], v.carriedIn)
+        held[hand] = v.carriedOut
+        // Held past the end of this line: the tie runs to the edge and picks up on the next one.
+        if (v.carriedOut && bar === lastBar) drawTie(ctx, v.carriedOut, null)
+      }
 
       // Playhead anchors: bar start, every note/rest onset, bar end.
       const startX = treble.getNoteStartX()
@@ -271,24 +317,16 @@ export class GrandStaff {
     barStart: number,
     bpb: number,
     marks: NoteMark[],
-  ): { voice: Voice; beams: Beam[]; onsets: Array<{ beat: number; note: StaveNote }> } {
-    const song = this.song!
+  ): BarVoice {
     const barEnd = barStart + bpb
-    // Group this hand's notes in the bar by start time (chords).
-    const groups: Group[] = []
-    song.notes.forEach((note, index) => {
-      if (note.hand !== hand || note.start < barStart - 1e-6 || note.start >= barEnd - 1e-6) return
-      const g = groups.find((x) => Math.abs(x.start - note.start) < 1e-6)
-      if (g) {
-        g.notes.push({ note, index })
-        g.dur = Math.min(g.dur, note.dur)
-      } else groups.push({ start: note.start, dur: note.dur, notes: [{ note, index }] })
-    })
-    groups.sort((a, b) => a.start - b.start)
+    const groups = this.groups[hand].filter((g) => g.start < barEnd - 1e-6 && g.end > barStart + 1e-6)
 
     const restKey = clef === 'treble' ? 'b/4' : 'd/3'
     const tickables: StaveNote[] = []
-    const onsets: Array<{ beat: number; note: StaveNote }> = []
+    const onsets: BarVoice['onsets'] = []
+    const ties: BarVoice['ties'] = []
+    let carriedIn: StaveNote | null = null
+    let carriedOut: StaveNote | null = null
     const addRests = (from: number, to: number) => {
       let t = from
       if (to - from >= bpb - 1e-6 && Math.abs(from - barStart) < 1e-6) {
@@ -310,28 +348,11 @@ export class GrandStaff {
 
     let t = barStart
     for (const g of groups) {
-      if (g.start > t + 1e-6) addRests(t, g.start)
-      const [beats, code, dotted] = fitDuration(Math.min(g.dur, barEnd - g.start))
-      const sorted = [...g.notes].sort((a, b) => a.note.midi - b.note.midi)
-      const spelled = sorted.map((n) => spell(n.note.midi, this.key))
-      const staveNote = new StaveNote({ keys: spelled.map((s) => s.vfKey), duration: code, clef, autoStem: true })
-      spelled.forEach((s, i) => {
-        if (s.accidental) staveNote.addModifier(new Accidental(s.accidental), i)
-      })
-      if (dotted) Dot.buildAndAttach([staveNote], { all: true })
-      if (this.opts.fingers) {
-        const fingers = sorted.map((n) => n.note.finger).filter((f): f is number => typeof f === 'number')
-        if (fingers.length) {
-          const text = (hand === 'R' ? [...fingers].reverse() : fingers).join('\n')
-          const annotation = new Annotation(text).setVerticalJustification(
-            hand === 'R' ? AnnotationVerticalJustify.TOP : AnnotationVerticalJustify.BOTTOM,
-          )
-          annotation.setFont('Academico', 13, 'bold')
-          staveNote.addModifier(annotation, 0)
-        }
-      }
+      const from = Math.max(g.start, barStart)
+      const to = Math.min(g.end, barEnd)
+      if (from > t + 1e-6) addRests(t, from)
       // Colour: worst result in the chord wins (missed > next > hit > pending).
-      const groupMarks = sorted.map((n) => marks[n.index] ?? 'pending')
+      const groupMarks = g.notes.map((n) => marks[n.index] ?? 'pending')
       const colour = groupMarks.includes('missed')
         ? MISSED
         : groupMarks.includes('next')
@@ -339,19 +360,55 @@ export class GrandStaff {
           : groupMarks.every((m) => m === 'hit')
             ? HIT
             : INK
-      staveNote.setStyle({ fillStyle: colour, strokeStyle: colour })
-      staveNote.setLedgerLineStyle({ fillStyle: INK, strokeStyle: INK })
-      tickables.push(staveNote)
-      onsets.push({ beat: g.start, note: staveNote })
-      t = g.start + beats
+      // A length no single note can show (or one that crosses a bar line) is written as tied notes.
+      let previous: StaveNote | null = null
+      t = from
+      while (previous === null || to - t > GRID_SLACK) {
+        const [beats, code, dotted] = fitDuration(to - t)
+        const staveNote = new StaveNote({ keys: g.notes.map((n) => spell(n.note.midi, this.key)), duration: code, clef, autoStem: true })
+        if (dotted) Dot.buildAndAttach([staveNote], { all: true })
+        const isStart = previous === null && from === g.start
+        if (this.opts.fingers && isStart) this.addFingers(staveNote, g, hand)
+        staveNote.setStyle({ fillStyle: colour, strokeStyle: colour })
+        staveNote.setLedgerLineStyle({ fillStyle: INK, strokeStyle: INK })
+        tickables.push(staveNote)
+        onsets.push({ beat: t, note: staveNote })
+        if (previous) ties.push([previous, staveNote])
+        else if (!isStart) carriedIn = staveNote
+        previous = staveNote
+        t += beats
+      }
+      if (g.end > barEnd + 1e-6) carriedOut = previous
     }
     if (t < barEnd - 1e-6) addRests(t, barEnd)
 
     const voice = new Voice({ numBeats: bpb, beatValue: 4 }).setMode(Voice.Mode.SOFT)
     voice.addTickables(tickables)
-    const beams = Beam.generateBeams(tickables.filter((n) => !n.isRest()))
-    return { voice, beams, onsets }
+    // Prints sharps, flats and naturals the key signature doesn't cover, once per bar.
+    Accidental.applyAccidentals([voice], this.key)
+    // Rests are passed too, so notes are grouped by the beat they're really on.
+    const beams = Beam.generateBeams(tickables)
+    return { voice, beams, onsets, ties, carriedIn, carriedOut }
   }
+
+  private addFingers(staveNote: StaveNote, g: Group, hand: Hand): void {
+    const fingers = g.notes.map((n) => n.note.finger).filter((f): f is number => typeof f === 'number')
+    if (!fingers.length) return
+    const text = (hand === 'R' ? [...fingers].reverse() : fingers).join('\n')
+    const annotation = new Annotation(text).setVerticalJustification(
+      hand === 'R' ? AnnotationVerticalJustify.TOP : AnnotationVerticalJustify.BOTTOM,
+    )
+    annotation.setFont('Academico', 13, 'bold')
+    staveNote.addModifier(annotation, 0)
+  }
+}
+
+/** Joins every note of a chord; a missing side runs to the edge of the line. */
+function drawTie(ctx: CanvasContext, from: StaveNote | null, to: StaveNote | null): void {
+  const count = (from ?? to)?.getKeys().length ?? 0
+  if (!count) return
+  const indexes = Array.from({ length: count }, (_, i) => i)
+  new StaveTie({ firstNote: from, lastNote: to, firstIndexes: indexes, lastIndexes: indexes }).setContext(ctx).draw()
 }
 
 /** Resolves once the music font is ready (it ships inside the bundle, so this is quick). */

@@ -4,6 +4,16 @@ import type { Song } from '../music/types'
 import { marksFor } from './marks'
 import { GrandStaff, staffFontsReady } from './staff'
 
+/** Most moments in one bar where a note starts: busy bars need more width to stay readable. */
+function busiestBar(song: Song): number {
+  const perBar = new Map<number, number>()
+  for (const start of new Set(song.notes.map((n) => n.start))) {
+    const bar = Math.floor(start / song.beatsPerBar)
+    perBar.set(bar, (perBar.get(bar) ?? 0) + 1)
+  }
+  return Math.max(0, ...perBar.values())
+}
+
 /**
  * The grand staff above the piano roll on the 2D page. Loaded lazily (the notation library and
  * its music font are about 1 MB), so screens without songs don't pay for it.
@@ -27,7 +37,7 @@ export default function StaffPanel({ song, sessionRef }: { song: Song; sessionRe
       if (cssWidth < 200 || cssWidth === builtWidth) return
       builtWidth = cssWidth
       dpr = Math.min(2, window.devicePixelRatio || 1)
-      const bars = cssWidth < 720 ? 2 : 4
+      const bars = cssWidth < 720 || busiestBar(song) > 10 ? 2 : 4
       const cssHeight = Math.round(Math.min(230, Math.max(150, cssWidth / (bars === 4 ? 3.4 : 2.3))))
       staff = new GrandStaff({ width: cssWidth * dpr, height: cssHeight * dpr, barsPerLine: bars })
       staff.canvas.style.width = `${cssWidth}px`
