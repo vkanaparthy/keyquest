@@ -57,6 +57,8 @@ export interface PlayResult {
   good: number
   missed: number
   wrongPresses: number
+  /** Keys pressed at all, right or wrong. 0 means no notes reached the app (piano not connected?). */
+  keysHeard: number
   shortHolds: number
   early: number
   late: number
@@ -78,10 +80,31 @@ export interface SessionOptions {
 }
 
 const PERFECT_MS = 110
-const WINDOW_EARLY_S = 0.25
-const WINDOW_LATE_S = 0.25
-/** In wait mode a key may be pressed this early (before the roll reaches it). */
-const WAIT_EARLY_S = 0.45
+/**
+ * How far off the beat a key can be and still count for its note (rated "good" past PERFECT_MS).
+ * Wide enough for a beginner's timing plus the delay of Bluetooth MIDI or the dev relay; a press
+ * just outside it used to count twice, as a missed note and a wrong key.
+ */
+const WINDOW_EARLY_S = 0.4
+const WINDOW_LATE_S = 0.45
+/**
+ * A second press of a key that just scored, this soon, is a bounce of the key (or a doubled
+ * MIDI message), not a wrong note: it is ignored.
+ */
+const BOUNCE_MS = 250
+/**
+ * A press this soon after the same key was let go is a bounce too. It is ignored before matching,
+ * so it can't take the next note of the same pitch (a real repeat takes longer than this).
+ */
+const BOUNCE_AFTER_RELEASE_MS = 20
+/**
+ * A press this close to an unplayed note of the same pitch, but too early or late to score, may be
+ * an attempt at that note. If the note ends up missed, the miss is the whole penalty; if the note
+ * is played after all, the press was a wrong key.
+ */
+const NEAR_MISS_S = 0.9
+/** In wait mode, how much faster the roll runs to catch up after a note is played before it arrives. */
+const WAIT_CATCH_UP = 4
 /** Only notes at least this long (in beats) have their hold length scored. */
 const HOLD_MIN_BEATS = 1.5
 const HOLD_OK_RATIO = 0.6
@@ -101,6 +124,16 @@ export class PlaySession {
   finished = false
   judgements: NoteJudgement[]
   wrong: WrongPress[] = []
+  /** Running counts, for showing the score while playing. */
+  hitCount = 0
+  keysHeard = 0
+  /** Start of the last note played in wait mode: the roll hurries to it if it was played early. */
+  private playedTo = -Infinity
+  /** midi -> when it last scored a hit, and when that key was let go, for ignoring key bounce. */
+  private lastHitAt = new Map<number, number>()
+  private lastReleaseAt = new Map<number, number>()
+  /** Note index -> an off-beat press that may have been meant for it (see NEAR_MISS_S). */
+  private offBeat = new Map<number, WrongPress>()
   /** Short-lived key colors for the keyboard: midi -> kind + expiry (performance.now()). */
   readonly keyFlash = new Map<number, { kind: 'good' | 'wrong'; until: number }>()
 
@@ -165,7 +198,9 @@ export class PlaySession {
     if (this.lastNow === null || this.finished || this.paused) return
     const dt = Math.max(0, Math.min(0.25, (now - this.lastNow) / 1000))
     this.lastNow = now
-    let next = this.beat + dt / this.secPerBeat
+    const step = dt / this.secPerBeat
+    let next = this.beat + step
+    if (this.mode === 'wait' && this.beat < this.playedTo) next = Math.min(this.playedTo, this.beat + step * WAIT_CATCH_UP)
 
     if (this.mode === 'wait') {
       const i = this.firstPendingIndex()
@@ -216,19 +251,20 @@ export class PlaySession {
 
   noteOn(midi: number, time: number): void {
     if (!this.started || this.finished || this.paused) return
+    if (time - (this.lastReleaseAt.get(midi) ?? -Infinity) < BOUNCE_AFTER_RELEASE_MS) return
+    this.keysHeard += 1
     const eb = this.beatAt(time)
     let best = -1
     let bestDiff = Infinity
 
     if (this.mode === 'wait') {
-      const early = this.beatsFromSeconds(WAIT_EARLY_S)
       const first = this.firstPendingIndex()
       if (first >= 0) {
         const groupStart = this.song.notes[first].start
         this.song.notes.forEach((note, i) => {
           if (this.judgements[i].status !== 'pending' || note.midi !== midi) return
-          // Only the current note/chord can be played, and only once it is close.
-          if (Math.abs(note.start - groupStart) > 0.01 || note.start - eb > early) return
+          // Only the current note/chord can be played, but as early as you like: the music follows you.
+          if (Math.abs(note.start - groupStart) > 0.01) return
           const diff = Math.abs(note.start - eb)
           if (diff < bestDiff) {
             best = i
@@ -240,7 +276,9 @@ export class PlaySession {
       const early = this.beatsFromSeconds(WINDOW_EARLY_S)
       const late = this.beatsFromSeconds(WINDOW_LATE_S)
       this.song.notes.forEach((note, i) => {
-        if (this.judgements[i].status !== 'pending' || note.midi !== midi) return
+        // A note already marked missed can still be played: its key press may have arrived late
+        // (Bluetooth, the relay) after the roll had moved past it.
+        if (this.judgements[i].status === 'hit' || note.midi !== midi) return
         const diff = eb - note.start
         if (diff < -early || diff > late) return
         if (Math.abs(diff) < bestDiff) {
@@ -252,6 +290,15 @@ export class PlaySession {
 
     if (best >= 0) {
       const note = this.song.notes[best]
+      this.hitCount += 1
+      this.lastHitAt.set(midi, time)
+      const earlier = this.offBeat.get(best)
+      if (earlier) {
+        // The note was played properly, so the off-beat press wasn't it: a wrong key after all.
+        this.wrong.push(earlier)
+        this.offBeat.delete(best)
+      }
+      if (this.mode === 'wait') this.playedTo = note.start
       const offsetMs = this.mode === 'wait' ? 0 : (eb - note.start) * this.secPerBeat * 1000
       this.judgements[best] = {
         status: 'hit',
@@ -261,14 +308,20 @@ export class PlaySession {
         holding: true,
       }
       this.keyFlash.set(midi, { kind: 'good', until: time + FLASH_MS })
+    } else if (this.isBounce(midi, time)) {
+      // Key bounce: the same key again right after it scored. Not a new note.
     } else {
-      this.wrong.push({ midi, beat: eb, expected: this.expectedNear(eb, midi) })
+      const press: WrongPress = { midi, beat: eb, expected: this.expectedNear(eb, midi) }
+      const aimedAt = this.mode === 'wait' ? -1 : this.nearMissIndex(midi, eb)
+      if (aimedAt >= 0) this.offBeat.set(aimedAt, press)
+      else this.wrong.push(press)
       this.keyFlash.set(midi, { kind: 'wrong', until: time + FLASH_MS })
     }
   }
 
   noteOff(midi: number, time: number): void {
     if (!this.started) return
+    this.lastReleaseAt.set(midi, time)
     const eb = this.beatAt(time)
     let latest = -1
     this.song.notes.forEach((note, i) => {
@@ -280,6 +333,25 @@ export class PlaySession {
     j.holding = false
     j.releaseBeat = eb
     j.heldRatio = Math.max(0, Math.min(1, (eb - note.start) / note.dur))
+  }
+
+  private isBounce(midi: number, time: number): boolean {
+    return time - (this.lastHitAt.get(midi) ?? -Infinity) < BOUNCE_MS
+  }
+
+  /** The closest unplayed note of this pitch within NEAR_MISS_S that no other press has claimed, or -1. */
+  private nearMissIndex(midi: number, beat: number): number {
+    let best = -1
+    let bestDiff = this.beatsFromSeconds(NEAR_MISS_S)
+    this.song.notes.forEach((note, i) => {
+      if (note.midi !== midi || this.judgements[i].status === 'hit' || this.offBeat.has(i)) return
+      const diff = Math.abs(note.start - beat)
+      if (diff <= bestDiff) {
+        best = i
+        bestDiff = diff
+      }
+    })
+    return best
   }
 
   /** The pending note closest in time (preferring the closest pitch) to a wrong press. */
@@ -384,6 +456,7 @@ export class PlaySession {
       good,
       missed,
       wrongPresses: this.wrong.length,
+      keysHeard: this.keysHeard,
       shortHolds,
       early,
       late,

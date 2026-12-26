@@ -319,7 +319,7 @@ export const UNITS: Unit[] = [
     title: 'First songs',
     kidTitle: 'Song time',
     emoji: '🎵',
-    summary: 'Real melodies in C position: right hand, left hand, then hands taking turns.',
+    summary: 'Real melodies in C position: each with the right hand, then the left, then hands taking turns.',
     steps: [
       songStep({
         id: 'u4-buns',
@@ -328,6 +328,15 @@ export const UNITS: Unit[] = [
         kidText: 'A song with just three notes. You’ve got this!',
         defaultMode: 'wait',
         song: song('hot-cross-buns', 'Hot Cross Buns', 84, rh('E4 q D4 q C4 h | E4 q D4 q C4 h | C4 q C4 q D4 q D4 q | E4 q D4 q C4 h')),
+      }),
+      songStep({
+        id: 'u4-buns-left',
+        title: 'Hot Cross Buns (left hand)',
+        text: 'The same song an octave lower with the left hand: E, D, C are fingers 3, 4, 5.',
+        kidText: 'Same song, bear voice: left hand!',
+        defaultMode: 'wait',
+        optional: true,
+        song: song('hot-cross-buns-left', 'Hot Cross Buns (left hand)', 80, lh('E3 q D3 q C3 h | E3 q D3 q C3 h | C3 q C3 q D3 q D3 q | E3 q D3 q C3 h')),
       }),
       songStep({
         id: 'u4-mary',
@@ -340,6 +349,20 @@ export const UNITS: Unit[] = [
           'Mary Had a Little Lamb',
           88,
           rh('E4 q D4 q C4 q D4 q | E4 q E4 q E4 h | D4 q D4 q D4 h | E4 q G4 q G4 h | E4 q D4 q C4 q D4 q | E4 q E4 q E4 q E4 q | D4 q D4 q E4 q D4 q | C4 w'),
+        ),
+      }),
+      songStep({
+        id: 'u4-mary-left',
+        title: 'Mary Had a Little Lamb (left hand)',
+        text: 'The same tune an octave lower. Start on E with finger 3; the jump up to G is your thumb.',
+        kidText: 'Mary’s lamb with your left hand! Your thumb gets the jump to G.',
+        defaultMode: 'wait',
+        optional: true,
+        song: song(
+          'mary-left',
+          'Mary Had a Little Lamb (left hand)',
+          80,
+          lh('E3 q D3 q C3 q D3 q | E3 q E3 q E3 h | D3 q D3 q D3 h | E3 q G3 q G3 h | E3 q D3 q C3 q D3 q | E3 q E3 q E3 q E3 q | D3 q D3 q E3 q D3 q | C3 w'),
         ),
       }),
       songStep({
@@ -358,12 +381,20 @@ export const UNITS: Unit[] = [
         ),
       }),
       songStep({
-        id: 'u4-buns-left',
-        title: 'Hot Cross Buns (left hand)',
-        text: 'The same song an octave lower with the left hand: E, D, C are fingers 3, 4, 5.',
-        kidText: 'Same song, bear voice: left hand!',
+        id: 'u4-ode-left',
+        title: 'Ode to Joy (left hand)',
+        text: 'All five left-hand fingers. Start on E with finger 3 and keep your little finger resting on C.',
+        kidText: 'Beethoven again, this time with your left hand!',
         defaultMode: 'wait',
-        song: song('hot-cross-buns-left', 'Hot Cross Buns (left hand)', 80, lh('E3 q D3 q C3 h | E3 q D3 q C3 h | C3 q C3 q D3 q D3 q | E3 q D3 q C3 h')),
+        optional: true,
+        song: song(
+          'ode-to-joy-left',
+          'Ode to Joy (left hand)',
+          76,
+          lh(
+            'E3 q E3 q F3 q G3 q | G3 q F3 q E3 q D3 q | C3 q C3 q D3 q E3 q | E3 dq D3 e D3 h | E3 q E3 q F3 q G3 q | G3 q F3 q E3 q D3 q | C3 q C3 q D3 q E3 q | D3 dq C3 e C3 h',
+          ),
+        ),
       }),
       songStep({
         id: 'u4-echo',
@@ -767,6 +798,17 @@ export function findStep(stepId: string): { unit: Unit; step: Step; index: numbe
 export function nextStepId(stepId: string): string | null {
   const i = ALL_STEPS.findIndex((entry) => entry.step.id === stepId)
   return i >= 0 && i + 1 < ALL_STEPS.length ? ALL_STEPS[i + 1].step.id : null
+}
+
+/** The step that has to be passed to open this one (optional practice steps never block the way). */
+export function requiredBefore(stepId: string): Step | null {
+  let i = ALL_STEPS.findIndex((entry) => entry.step.id === stepId) - 1
+  while (i >= 0) {
+    const { step } = ALL_STEPS[i]
+    if (!(step.kind === 'song' && step.optional)) return step
+    i -= 1
+  }
+  return null
 }
 
 /** Stars needed on a step to unlock the next one. */

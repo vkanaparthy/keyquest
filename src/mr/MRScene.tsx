@@ -6,10 +6,11 @@ import { CanvasTexture, Color, DoubleSide, Group, LinearFilter, LinearMipmapLine
 import { findStep, nextStepId } from '../content/lessons'
 import { newReadingStepId, parseReadingStepId } from '../core/drills/reading'
 import { PlaySession, type PlayResult } from '../engine/playSession'
-import { useNoteEvents } from '../hooks'
+import { useLiveScore } from '../engine/useLiveScore'
+import { useInputState, useNoteEvents } from '../hooks'
 import { celebrate, click, unlockAudio } from '../services/audio'
 import { coachFeedback, type CoachConfig, type CoachReply } from '../services/coach'
-import { heldNotes } from '../services/input'
+import { connectMidi, heldNotes, pianoHelp, pianoReady } from '../services/input'
 import { PROVIDERS } from '../services/localAiClient'
 import { PIANO_HIGH, PIANO_LOW, isBlackKey, noteName, pitchClass } from '../music/theory'
 import type { Hand, PlayMode, Song, SongStep } from '../music/types'
@@ -874,6 +875,20 @@ function Panel({
   )
 }
 
+/** The panel while a song runs: the score so far, or help when no notes are arriving. */
+function PlayingPanel({ sessionRef, total, ...panel }: Omit<React.ComponentProps<typeof Panel>, 'status'> & { sessionRef: React.RefObject<PlaySession | null>; total: number }) {
+  const { hits, wrong, missed, silent } = useLiveScore(sessionRef)
+  const score = [`✓ ${hits} of ${total}`, `✗ ${wrong} wrong`, ...(missed ? [`${missed} missed`] : [])].join('   ')
+  return (
+    <Panel
+      {...panel}
+      title={silent ? 'I can’t hear your piano' : score}
+      body={silent ? pianoHelp() : panel.body}
+      status={panel.title}
+    />
+  )
+}
+
 const ALIGN_PANEL_H = 0.42
 /** How far one press moves things, in millimetres. */
 const ALIGN_STEPS = [1, 2, 5, 20]
@@ -961,6 +976,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   const recordStep = useAppStore((s) => s.recordStep)
   const go = useAppStore((s) => s.go)
   const kid = profile?.kind === 'kid'
+  const { pianoHeard } = useInputState()
 
   const phaseCal = useMRStore((s) => s.phase)
   const frame = useMRStore((s) => s.frame)
@@ -1030,9 +1046,11 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
     session.onFinish = (r) => {
       setResult(r)
       setPhase('done')
+      setCoach(null)
+      // Nothing arrived from the piano: that's a connection problem, not a bad run.
+      if (r.keysHeard === 0) return
       recordStep(stepId, r.stars, r.accuracy)
       if (r.stars >= 2) celebrate()
-      setCoach(null)
       void coachFeedback(r, coachConfig).then(setCoach)
     }
     session.start(performance.now())
@@ -1118,6 +1136,10 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
         exitButton,
       ],
     ]
+  } else if (phase === 'done' && result && result.keysHeard === 0) {
+    title = 'I didn’t hear any notes'
+    body = `This run wasn’t scored.\n\n${pianoHelp()}`
+    rows = [[{ label: '↻ Again', onClick: start, primary: true }, { label: 'Reconnect piano', onClick: () => void connectMidi() }], [songsButton, exitButton]]
   } else if (phase === 'done' && result) {
     const stars = '★'.repeat(result.stars) + '☆'.repeat(3 - result.stars)
     title = `${stars}  ${result.accuracy}%`
@@ -1146,6 +1168,9 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
           ? `${mode === 'wait' ? 'The music waits for each note.' : 'Keep going, even after a slip!'}`
           : `${kid && step.kidText ? step.kidText : step.text}\n\nOrange = right hand, blue = left hand. Notes fall onto your keys${song.notes.some((n) => n.finger) ? '; the number is the finger' : ''}.`
     if (calibrationNote && phase === 'idle') status = calibrationNote
+    if (phase === 'idle' && !pianoHeard && !preview) {
+      body = `Press any key on your piano to check it’s connected.${pianoReady() ? '' : ` ${pianoHelp()}`}${frame?.standIn ? ' (The stand-in keys are only a picture: touching them doesn’t play.)' : ''}`
+    }
     rows =
       phase === 'idle'
         ? [
@@ -1186,6 +1211,8 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
           onPick={pick}
           onClose={() => setPicking(false)}
         />
+      ) : phase === 'playing' ? (
+        <PlayingPanel sessionRef={sessionRef} total={song.notes.length} title={title} body={body} rows={rows} position={panelPlacement.position} rotationY={panelPlacement.rotationY} />
       ) : (
         <Panel title={title} status={status} body={body} rows={rows} position={panelPlacement.position} rotationY={panelPlacement.rotationY} />
       )}

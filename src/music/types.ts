@@ -75,6 +75,8 @@ export interface SongStep extends StepBase {
   defaultMode: PlayMode
   /** Metronome on by default in timed modes. */
   metronome?: boolean
+  /** Extra practice: the steps after it open without it. */
+  optional?: boolean
 }
 
 export type Step = IntroStep | FindKeyStep | FingerStep | SongStep

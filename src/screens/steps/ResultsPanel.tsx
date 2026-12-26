@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Confetti, Stars } from '../../components/Chrome'
 import type { PlayResult } from '../../engine/playSession'
 import { PROVIDERS } from '../../services/localAiClient'
+import { pianoHelp } from '../../services/input'
 import { coachFeedback, generateExercise, type CoachConfig, type CoachReply } from '../../services/coach'
 import type { PlayMode, Song } from '../../music/types'
 import { useSeason } from '../../themes/seasons'
@@ -36,6 +37,7 @@ export function ResultsPanel({ result, song, coach, kid, isExercise, onRetry, on
   useEffect(() => {
     const controller = new AbortController()
     setReply(null)
+    if (result.keysHeard === 0) return
     void coachFeedback(result, coach, controller.signal).then((r) => {
       if (!controller.signal.aborted) setReply(r)
     })
@@ -57,6 +59,23 @@ export function ResultsPanel({ result, song, coach, kid, isExercise, onRetry, on
       : result.mode === 'practice' && result.stars >= 2 && result.maxStars < 3
         ? { mode: 'perform', text: kid ? 'Go for 3 stars in Perform mode!' : 'Perform mode at full speed can earn 3 stars.' }
         : null
+
+  // Nothing arrived from the piano: that's a connection problem, not a bad run.
+  if (result.keysHeard === 0) {
+    return (
+      <div className="results">
+        <div className="result-hero">
+          <h2>I didn’t hear any notes</h2>
+          <p className="muted">This run wasn’t scored. {pianoHelp()}</p>
+        </div>
+        <div className="row center">
+          <button type="button" className="primary big" onClick={onRetry}>
+            ↻ Try again
+          </button>
+        </div>
+      </div>
+    )
+  }
 
   const hands = (['R', 'L'] as const).filter((h) => result.perHand[h].total > 0)
 

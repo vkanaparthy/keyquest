@@ -50,7 +50,7 @@ KeyQuest: ✅ has it · 🟡 partly · ❌ no
 
 | # | Feature | Source | KeyQuest |
 |---|---|---|---|
-| 26 | 1,500+ free songs and exercises, plus classical composer pages | P | 🟡 27 songs and pieces, plus generated drills |
+| 26 | 1,500+ free songs and exercises, plus classical composer pages | P | 🟡 29 songs and pieces, plus generated drills |
 | 27 | 10,000+ popular songs by subscription | P | ❌ needs music licences |
 | 28 | MIDI import | P, S | ✅ |
 | 29 | Sections and fingerings on imported songs | P | ❌ |

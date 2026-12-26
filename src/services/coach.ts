@@ -69,8 +69,9 @@ function systemPrompt(kind: ProfileKind, name: string): string {
       : `You are a calm, encouraging piano teacher talking to an adult beginner named ${name}. Be specific and practical, without jargon.`
   return (
     `${voice} You get the numbers from one practice run on a digital piano. ` +
-    'Reply with exactly 2 or 3 short sentences: first one genuine piece of praise, then the single most useful thing to fix, ' +
+    'Reply with exactly 2 or 3 short sentences: first how it went, then the single most useful thing to fix, ' +
     'with a concrete way to practise it (for example: slow the tempo, count out loud, practise one bar, watch a finger number). ' +
+    'Be honest and match the score: praise only what the numbers support. Below 50% accuracy, say kindly that it needs more work and never call it a good job. ' +
     'Mention bar numbers or note names when they help. No lists, no headings, no markdown.'
   )
 }
@@ -87,9 +88,13 @@ export function builtinTips(result: PlayResult, kind: ProfileKind, name: string)
         ? kid
           ? `Nice work, ${name}! You’re getting it.`
           : `Good progress, ${name}.`
-        : kid
-          ? `Good try, ${name}! Every run makes your fingers smarter.`
-          : `That was a solid first pass, ${name}.`
+        : result.accuracy >= 50
+          ? kid
+            ? `You’re on your way, ${name}, but some notes got away.`
+            : `You’re getting there, ${name}, with some slips to clean up.`
+          : kid
+            ? `That was a tricky one, ${name}. Let’s slow down and try again.`
+            : `This one isn’t there yet, ${name}: ${result.hits} of ${result.total} notes, ${result.wrongPresses} wrong keys.`
 
   const swaps = result.wrongDetails.filter((w) => w.expected !== undefined)
   let fix: string

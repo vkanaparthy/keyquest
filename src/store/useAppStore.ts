@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { ALL_STEPS, STARS_TO_UNLOCK } from '../content/lessons'
+import { ALL_STEPS, STARS_TO_UNLOCK, requiredBefore } from '../content/lessons'
 import { progressKeyFor } from '../core/drills/reading'
 import { isImported } from './useSongLibrary'
 import type { SeasonChoice } from '../themes/seasons'
@@ -227,17 +227,17 @@ export function useMyProgress(): Record<string, StepProgress> {
   return useAppStore((s) => (s.activeProfileId ? (s.progress[s.activeProfileId] ?? EMPTY_PROGRESS) : EMPTY_PROGRESS))
 }
 
-/** A step is unlocked when it is the first step, or the step before it has enough stars. */
+/** A step is unlocked when it is the first step, or the required step before it has enough stars. */
 export function isUnlocked(stepId: string, progress: Record<string, StepProgress>): boolean {
-  const i = ALL_STEPS.findIndex((e) => e.step.id === stepId)
-  if (i <= 0) return true
-  const prev = ALL_STEPS[i - 1].step.id
-  return (progress[prev]?.stars ?? 0) >= STARS_TO_UNLOCK
+  const before = requiredBefore(stepId)
+  return !before || (progress[before.id]?.stars ?? 0) >= STARS_TO_UNLOCK
 }
 
 /** The next step to play: the first unlocked step without enough stars. */
 export function nextUpStepId(progress: Record<string, StepProgress>): string {
-  const entry = ALL_STEPS.find((e) => (progress[e.step.id]?.stars ?? 0) < STARS_TO_UNLOCK)
+  const passed = (i: number) => (progress[ALL_STEPS[i]?.step.id]?.stars ?? 0) >= STARS_TO_UNLOCK
+  // Optional practice is suggested when you reach it, but doesn't call you back once you've moved on.
+  const entry = ALL_STEPS.find(({ step }, i) => !passed(i) && !(step.kind === 'song' && step.optional && passed(i + 1)))
   return (entry ?? ALL_STEPS[ALL_STEPS.length - 1]).step.id
 }
 

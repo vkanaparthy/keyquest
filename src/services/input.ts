@@ -45,6 +45,8 @@ export interface InputState {
   remoteSeen: boolean
   /** Send this device's MIDI notes to the other connected pages. */
   shareMidi: boolean
+  /** True once any note from a piano has arrived, so we know the connection really works. */
+  pianoHeard: boolean
 }
 
 type NoteListener = (event: NoteEvent) => void
@@ -65,6 +67,7 @@ let state: InputState = {
   peers: 0,
   remoteSeen: false,
   shareMidi: true,
+  pianoHeard: false,
 }
 
 let access: MIDIAccess | null = null
@@ -92,9 +95,20 @@ export function onNote(fn: NoteListener): () => void {
   }
 }
 
+/**
+ * Some pianos send each note on two MIDI ports, and the dev relay can deliver a note the headset
+ * also hears directly. A second "on" this soon, with the key still down, is the same key press.
+ */
+const DUPLICATE_MS = 40
+const arrivedAt = new Map<number, number>()
+
 /** Sends a note event to every listener and keeps `heldNotes` in sync. */
 export function emitNote(event: NoteEvent): void {
   if (event.type === 'on') {
+    const now = performance.now()
+    if (heldNotes.has(event.midi) && now - (arrivedAt.get(event.midi) ?? -Infinity) < DUPLICATE_MS) return
+    arrivedAt.set(event.midi, now)
+    if (!state.pianoHeard && (event.source === 'midi' || event.source === 'remote')) setState({ pianoHeard: true })
     heldNotes.set(event.midi, { velocity: event.velocity, source: event.source, since: event.time })
   } else {
     if (!heldNotes.has(event.midi)) return
@@ -106,8 +120,6 @@ export function emitNote(event: NoteEvent): void {
 /* ------------------------------------------------------------------ */
 /* Web MIDI                                                           */
 /* ------------------------------------------------------------------ */
-
-const PREFERRED = /roland|nuvola|piano|fp-|rd-|go:?piano/i
 
 function refreshDevices(): void {
   if (!access) return
@@ -128,7 +140,11 @@ function handleMessage(this: MIDIInput, message: MIDIMessageEvent): void {
   const command = data[0] & 0xf0
   const midi = data[1]
   const velocity = data[2]
-  const time = message.timeStamp || performance.now()
+  // MIDI timestamps share performance.now()'s clock; fall back to now if a browser sends 0 or
+  // something on another clock, which would throw the timing off by seconds.
+  const now = performance.now()
+  const stamp = message.timeStamp
+  const time = stamp > 0 && Math.abs(now - stamp) < 1000 ? stamp : now
   if (command === 0x90 && velocity > 0) {
     emitNote({ type: 'on', midi, velocity, source: 'midi', time })
     relay('on', midi, velocity)
@@ -187,7 +203,8 @@ function attachHandlers(): void {
 export async function connectMidi(preferredId?: string | null): Promise<void> {
   if (state.status === 'unsupported') return
   if (access) {
-    if (preferredId !== undefined) selectMidiDevice(preferredId)
+    refreshDevices()
+    if (preferredId && state.devices.some((d) => d.id === preferredId)) selectMidiDevice(preferredId)
     return
   }
   setState({ status: 'requesting', error: null })
@@ -197,8 +214,9 @@ export async function connectMidi(preferredId?: string | null): Promise<void> {
     refreshDevices()
     const devices = state.devices
     const keep = preferredId && devices.some((d) => d.id === preferredId) ? preferredId : null
-    const auto = devices.find((d) => PREFERRED.test(`${d.name} ${d.manufacturer}`))
-    setState({ status: 'ready', selectedId: keep ?? auto?.id ?? null })
+    // Listen to every input unless the player chose one: a piano can have several ports, and
+    // guessing the silent one would drop every note.
+    setState({ status: 'ready', selectedId: keep })
   } catch (error) {
     access = null
     setState({
@@ -210,6 +228,24 @@ export async function connectMidi(preferredId?: string | null): Promise<void> {
 
 export function selectMidiDevice(id: string | null): void {
   setState({ selectedId: id })
+}
+
+/** A piano is attached to this device, or notes have come in from another one. */
+export function pianoReady(): boolean {
+  return state.remoteSeen || (state.status === 'ready' && state.devices.length > 0)
+}
+
+/** Why no notes may be arriving, in one or two short sentences for the player. */
+export function pianoHelp(): string {
+  if (state.status === 'unsupported') return 'This browser can’t read a piano (no Web MIDI).'
+  if (state.status === 'denied') return 'MIDI access is blocked. Allow it in the browser’s site settings, then reload the page.'
+  if (state.status === 'requesting') return 'The browser is asking for MIDI access. Exit to the page and press Allow.'
+  if (state.devices.length === 0) {
+    return `No piano is connected to this device. Plug its USB cable in and switch it on${
+      RELAY_AVAILABLE ? ', or keep KeyQuest open on the computer it’s plugged into' : ''
+    }.`
+  }
+  return `${selectedDeviceName() ?? 'The piano'} is connected, but no notes are arriving. Check the cable, then choose “All MIDI inputs” in Settings.`
 }
 
 export function selectedDeviceName(): string | null {

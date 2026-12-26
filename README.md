@@ -6,18 +6,18 @@ Built with Vite, React 19, TypeScript and Zustand. No accounts, no cloud: progre
 
 ## What's inside
 
-- **8 units, 41 steps**:
+- **8 units, 43 steps**:
   1. Find your way
   2. Fingers & hand position
   3. Steady beat
-  4. First songs: Hot Cross Buns, Mary Had a Little Lamb, Ode to Joy
+  4. First songs: Hot Cross Buns, Mary Had a Little Lamb, Ode to Joy, each with a left-hand version (optional practice)
   5. Hands together: melodies over bass notes
   6. Rests & eighth notes, with Lightly Row
   7. First chords: C, F and G, including left-hand chords under a melody
   8. Beyond five fingers: thumb-under, the C major scale, Twinkle Twinkle Little Star
 - **Step types**: short lessons, key-finding games, finger-number drills, and songs on the piano roll.
 - **Three play modes** for every song:
-  - **Wait**: the roll stops until you play the right key.
+  - **Wait**: the roll stops until you play the right key. Play ahead and it hurries to catch up.
   - **Practice**: the roll keeps moving at a slower tempo you choose.
   - **Perform**: full speed.
 - **Scoring**: right and wrong keys, timing (early, on time, late), whether long notes were held for their full length, and a breakdown per hand and per bar.

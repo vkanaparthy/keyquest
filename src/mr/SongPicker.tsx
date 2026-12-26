@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { RoundedBox } from '@react-three/drei'
 import type { Vector3 } from 'three'
-import { ALL_STEPS, STARS_TO_UNLOCK } from '../content/lessons'
+import { ALL_STEPS, STARS_TO_UNLOCK, requiredBefore } from '../content/lessons'
 import { READING_LEVELS, isReadingLevelUnlocked, newReadingStepId, parseReadingStepId, readingProgressKey } from '../core/drills/reading'
 import { isUnlocked, useMyProgress, type StepProgress } from '../store/useAppStore'
 import { isImported, useSongLibrary } from '../store/useSongLibrary'
@@ -52,7 +52,7 @@ const CARDS_TOP = TABS_Y - ROW_H / 2 - 0.012
 const NAV_Y = -PICKER_H / 2 + 0.012 + ROW_H / 2
 const HINT_Y = NAV_Y + ROW_H / 2 + 0.004 + HINT_H / 2
 
-const SONGS = ALL_STEPS.map((entry, i) => ({ ...entry, before: i > 0 ? ALL_STEPS[i - 1].step : null })).filter(
+const SONGS = ALL_STEPS.map((entry) => ({ ...entry, before: requiredBefore(entry.step.id) })).filter(
   (entry) => entry.step.kind === 'song',
 )
 

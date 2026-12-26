@@ -1,9 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { KeyboardCanvas } from '../../components/KeyboardCanvas'
 import { PlaySession, type PlayResult } from '../../engine/playSession'
+import { useLiveScore } from '../../engine/useLiveScore'
 import { useNoteEvents } from '../../hooks'
 import { celebrate, click, isSongPlaying, playSong, stopSongPlayback, unlockAudio } from '../../services/audio'
 import type { CoachConfig } from '../../services/coach'
+import { pianoHelp } from '../../services/input'
 import { displayRange } from '../../music/theory'
 import type { PlayMode, Song, SongStep } from '../../music/types'
 import { ResultsPanel } from './ResultsPanel'
@@ -33,6 +35,25 @@ const MODES: Array<{ id: PlayMode; label: string; kidLabel: string; hint: string
 
 function defaultTempo(mode: PlayMode): number {
   return mode === 'practice' ? 0.7 : 1
+}
+
+/** The score so far while a song runs, or help when no notes are arriving. */
+function LiveScoreChips({ sessionRef, total }: { sessionRef: React.RefObject<PlaySession | null>; total: number }) {
+  const { hits, wrong, missed, silent } = useLiveScore(sessionRef)
+  return (
+    <div className="stat-chips live-score">
+      <span className="chip good">
+        ✓ {hits}/{total}
+      </span>
+      <span className={`chip ${wrong ? 'bad' : ''}`}>✗ {wrong} wrong</span>
+      {missed > 0 && <span className="chip">{missed} missed</span>}
+      {silent && (
+        <span className="chip bad" role="status">
+          I can’t hear any notes. {pianoHelp()}
+        </span>
+      )}
+    </div>
+  )
 }
 
 export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, nextUnlocked, nextLabel }: Props) {
@@ -75,7 +96,7 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
     session.onFinish = (r) => {
       setResult(r)
       setPhase('done')
-      if (!exercise) onComplete(r.stars, r.accuracy)
+      if (!exercise && r.keysHeard > 0) onComplete(r.stars, r.accuracy)
       if (r.stars >= 2) celebrate()
     }
     session.start(performance.now())
@@ -232,6 +253,8 @@ export function SongView({ step, kid, showNoteNames, coach, onComplete, onNext, 
       <Suspense fallback={<div className="staff-panel staff-loading" />}>
         <StaffPanel song={song} sessionRef={sessionRef} />
       </Suspense>
+
+      {(phase === 'playing' || phase === 'paused') && <LiveScoreChips sessionRef={sessionRef} total={song.notes.length} />}
 
       <div className="roll-wrap">
         <KeyboardCanvas range={range} session={sessionRef.current} onFrame={onFrame} kid={kid} showNoteNames={showNoteNames} className="keyboard-canvas roll" />
