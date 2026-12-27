@@ -3,8 +3,8 @@ import { Vector3 } from 'three'
 import { MAX_WHITE_WIDTH, MIN_WHITE_WIDTH, whitesToTop, type CalibrationPoint, type KeyboardFrame } from './keyboardFrame'
 import { hasAnchorRecord, updateAnchorParams } from './keyboardAnchor'
 
-/** restoring: looking for the anchor saved last time; low/high: the two calibration presses. */
-export type CalibrationPhase = 'restoring' | 'low' | 'high' | 'ready'
+/** restoring: looking for the anchor saved last time; low/high/middle: the three calibration presses. */
+export type CalibrationPhase = 'restoring' | 'low' | 'high' | 'middle' | 'ready'
 
 /** Latest fingertip positions from hand tracking (world space), written every XR frame. */
 export const handTips: { left: Vector3 | null; right: Vector3 | null; updated: number } = {
@@ -51,6 +51,8 @@ function loadSaved(): KeyboardFrame | null {
 interface MRState {
   phase: CalibrationPhase
   low: CalibrationPoint | null
+  /** The keyboard as measured from the two end presses, waiting for the middle one. */
+  ends: { frame: KeyboardFrame; highMidi: number } | null
   frame: KeyboardFrame | null
   /** While re-aligning: where the piano was a moment ago, so the instructions can appear there. */
   previous: KeyboardFrame | null
@@ -74,6 +76,7 @@ interface MRState {
   adjusting: boolean
   setAdjusting: (on: boolean) => void
   setLow: (point: CalibrationPoint) => void
+  setEnds: (frame: KeyboardFrame, highMidi: number) => void
   setFrame: (frame: KeyboardFrame, note?: string | null) => void
   restartCalibration: () => void
   nudge: (axis: 0 | 1 | 2, meters: number) => void
@@ -89,14 +92,15 @@ interface MRState {
 export const useMRStore = create<MRState>()((set, get) => ({
   phase: 'low',
   low: null,
+  ends: null,
   frame: null,
   previous: null,
   saved: loadSaved(),
   calibrationNote: null,
   anchorPending: false,
   startSession: () =>
-    set({ phase: hasAnchorRecord() ? 'restoring' : 'low', low: null, frame: null, previous: null, calibrationNote: null, anchorPending: false }),
-  beginCalibration: (note) => set({ phase: 'low', low: null, frame: null, previous: null, calibrationNote: note, anchorPending: false }),
+    set({ phase: hasAnchorRecord() ? 'restoring' : 'low', low: null, ends: null, frame: null, previous: null, calibrationNote: null, anchorPending: false }),
+  beginCalibration: (note) => set({ phase: 'low', low: null, ends: null, frame: null, previous: null, calibrationNote: note, anchorPending: false }),
   calibrated: (frame, note) => {
     get().setFrame(frame, note)
     set({ anchorPending: true })
@@ -114,6 +118,8 @@ export const useMRStore = create<MRState>()((set, get) => ({
     else set({ adjusting: on })
   },
   setLow: (point) => set({ low: point, phase: 'high', calibrationNote: null }),
+  // The panel can now stand by the piano for the last step.
+  setEnds: (frame, highMidi) => set({ ends: { frame, highMidi }, previous: frame, phase: 'middle', calibrationNote: null }),
   setFrame: (frame, note = null) => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(frame))
@@ -122,7 +128,7 @@ export const useMRStore = create<MRState>()((set, get) => ({
     }
     set({ frame, saved: frame, phase: 'ready', calibrationNote: note })
   },
-  restartCalibration: () => set({ phase: 'low', low: null, previous: get().frame ?? get().previous, frame: null, calibrationNote: null, anchorPending: false }),
+  restartCalibration: () => set({ phase: 'low', low: null, ends: null, previous: get().frame ?? get().previous, frame: null, calibrationNote: null, anchorPending: false }),
   adjust: (change) => {
     const frame = get().frame
     if (!frame) return

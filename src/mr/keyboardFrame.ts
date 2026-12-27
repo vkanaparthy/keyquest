@@ -147,6 +147,41 @@ export function frameFromPresses(low: CalibrationPoint, high: CalibrationPoint):
   return { frame, whiteWidthMm: Math.round(mm * 10) / 10, plausible: whiteWidth > MIN_WHITE_WIDTH && whiteWidth < MAX_WHITE_WIDTH }
 }
 
+/** Standard white-key pitch: an octave is 164 to 165 mm on nearly every full-size piano. */
+const STANDARD_WHITE = 0.0235
+const STANDARD_SPREAD = 0.00015
+/**
+ * Further from standard than this, it's a keyboard with other keys: believe the measurement. Kept
+ * wide because one full-size piano has measured anything from 22.9 to 24.4 mm.
+ */
+const STANDARD_RANGE = 0.0013
+/** How far out a fingertip reading can be at the ends, where you reach and turn your head. */
+const END_PRESS_ERROR = 0.03
+
+/**
+ * Third press, near the middle. Readings at the far ends can be a centimetre or two out, while
+ * those in front of you are good to a few millimetres, and the middle is where the music is. So
+ * this press decides where the keys are; the ends decide only their direction and width.
+ */
+export function refineWithMiddle(ends: KeyboardFrame, highMidi: number, middle: CalibrationPoint): { frame: KeyboardFrame; shift: number } {
+  const right = new Vector3(...ends.right)
+  const shift = snapOffset(ends, middle.position, middle.midi)
+
+  // Average the measured width with the standard one, each trusted by how accurate it is.
+  const span = whitesBelow(highMidi) - whitesBelow(ends.refMidi)
+  const measuredVar = (END_PRESS_ERROR * Math.SQRT2 / span) ** 2
+  const trust = STANDARD_SPREAD ** 2 / (STANDARD_SPREAD ** 2 + measuredVar)
+  const standard = Math.abs(ends.whiteWidth - STANDARD_WHITE) < STANDARD_RANGE
+  const whiteWidth = standard ? STANDARD_WHITE + (ends.whiteWidth - STANDARD_WHITE) * trust : ends.whiteWidth
+
+  const origin = middle.position.clone().addScaledVector(right, -(whitesBelow(middle.midi) - whitesBelow(ends.refMidi)) * whiteWidth)
+  // Fingers land nearer or farther along each key, so depth is shared with the line through the ends.
+  const toward = new Vector3().crossVectors(right, UP)
+  origin.addScaledVector(toward, -toKeyboard(ends, middle.position).z / 2)
+  origin.y = middle.position.y - FINGER_PAD + KEY_DIP
+  return { frame: { ...ends, origin: [origin.x, origin.y, origin.z], whiteWidth }, shift }
+}
+
 /**
  * A stand-in keyboard placed in front of the user (no calibration). Used to try the
  * scene without a piano, and in the desktop emulator. Middle C is straight ahead.

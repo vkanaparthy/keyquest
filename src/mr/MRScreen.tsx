@@ -129,7 +129,7 @@ export default function MRScreen({ stepId }: { stepId: string }) {
                   <em>Enter mixed reality</em>.
                 </li>
                 <li>
-                  <strong>Line up:</strong> press the lowest and then the highest white key of your piano with one index finger.
+                  <strong>Line up:</strong> press the lowest white key of your piano, then the highest, then middle C, with one index finger.
                 </li>
               </ol>
               {RELAY_AVAILABLE && (

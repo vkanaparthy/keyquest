@@ -23,7 +23,7 @@ import { SeasonScene } from './SeasonScene'
 import { SHEET_HALF_W, SheetPages } from './SheetPages'
 import { SongPicker } from './SongPicker'
 import { useCardTexture } from './canvasTexture'
-import { KEY, MAX_WHITE_WIDTH, MIN_WHITE_WIDTH, frameFromPresses, frameInFrontOf, frameTransform, keyCenterX, keyWidth, markWidth, snapOffset, toKeyboard, whitesBelow, type KeyboardFrame } from './keyboardFrame'
+import { KEY, MAX_WHITE_WIDTH, MIN_WHITE_WIDTH, frameFromPresses, frameInFrontOf, frameTransform, keyCenterX, keyWidth, markWidth, refineWithMiddle, snapOffset, toKeyboard, whitesBelow, type KeyboardFrame } from './keyboardFrame'
 import { handTips, headPose, recordTips, tipHistory, useMRStore } from './mrStore'
 import { loadAnchorRecord, saveAnchorRecord } from './keyboardAnchor'
 import { RELAY_AVAILABLE, type NoteEvent } from '../services/input'
@@ -181,10 +181,14 @@ const TYPICAL_WHITE_M = 0.0235
 /* Calibration                                                        */
 /* ------------------------------------------------------------------ */
 
+const mmText = (m: number) => (m * 1000).toFixed(2)
+
 function CalibrationListener() {
   const phase = useMRStore((s) => s.phase)
   const low = useMRStore((s) => s.low)
+  const ends = useMRStore((s) => s.ends)
   const setLow = useMRStore((s) => s.setLow)
+  const setEnds = useMRStore((s) => s.setEnds)
   const calibrated = useMRStore((s) => s.calibrated)
   const setNote = useMRStore((s) => s.setCalibrationNote)
   const restart = useMRStore((s) => s.restartCalibration)
@@ -195,7 +199,7 @@ function CalibrationListener() {
   }
 
   useNoteEvents((event) => {
-    if (event.type !== 'on' || (phase !== 'low' && phase !== 'high')) return
+    if (event.type !== 'on' || (phase !== 'low' && phase !== 'high' && phase !== 'middle')) return
     if (isBlackKey(event.midi)) {
       setNote(`That was ${noteName(event.midi)}, a black key. Please press a white key.`)
       return
@@ -210,6 +214,26 @@ function CalibrationListener() {
       // The lowest key is at the far left: take the leftmost pressing fingertip.
       const pick = candidates.reduce((a, b) => (b.position.dot(right) < a.position.dot(right) ? b : a))
       setLow({ position: pick.position, midi: event.midi })
+      return
+    }
+    if (phase === 'middle') {
+      if (!ends) return
+      const { frame, highMidi } = ends
+      const apart = Math.min(whitesBelow(event.midi) - whitesBelow(frame.refMidi), whitesBelow(highMidi) - whitesBelow(event.midi))
+      if (apart < 4) {
+        setNote(`${noteName(event.midi)} is too near the end. Press a white key in the middle, in front of you.`)
+        return
+      }
+      const offBy = (c: PressCandidate) => Math.abs(snapOffset(frame, c.position, event.midi))
+      const pick = candidates.reduce((a, b) => (offBy(b) < offBy(a) ? b : a))
+      if (offBy(pick) > MAX_SNAP) {
+        setNote(`Your finger looked ${Math.round(offBy(pick) * 1000)} mm away from ${noteName(event.midi)}. Press it again, or start over if this keeps happening.`)
+        return
+      }
+      const refined = refineWithMiddle(frame, highMidi, { position: pick.position, midi: event.midi })
+      const mm = Math.round(refined.shift * 1000)
+      sendDiag({ kind: 'lined-up', middle: noteName(event.midi), shiftMm: mm, endsWidthMm: mmText(frame.whiteWidth), widthMm: mmText(refined.frame.whiteWidth) })
+      calibrated(refined.frame, `Lined up. ${mm === 0 ? 'All three presses agreed.' : `The middle key moved it ${Math.abs(mm)} mm to the ${mm > 0 ? 'right' : 'left'}.`} Use Adjust overlay for small fixes.`)
       return
     }
     if (!low) return
@@ -244,7 +268,7 @@ function CalibrationListener() {
       startOver(`White keys measured ${result.whiteWidthMm} mm, but real ones are about 23 mm.`)
       return
     }
-    calibrated(result.frame, `Lined up: white keys measured ${result.whiteWidthMm} mm. Use Adjust overlay for small fixes.`)
+    setEnds(result.frame, event.midi)
   })
 
   return null
@@ -1397,17 +1421,20 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
       ],
     ]
   } else if (phaseCal !== 'ready') {
-    title = phaseCal === 'low' ? 'Line up with your piano (1 of 2)' : 'Line up with your piano (2 of 2)'
+    title = `Line up with your piano (${phaseCal === 'low' ? 1 : phaseCal === 'high' ? 2 : 3} of 3)`
     body =
       phaseCal === 'low'
         ? 'With ONE index finger, press and hold the lowest white key on the far left of your piano for a moment. Keep your other hand still and off the keys. (Hand tracking: put the controllers down.)'
-        : `Got ${low ? noteName(low.midi) : 'it'}! Now press and hold the highest white key on the far right with one index finger.`
+        : phaseCal === 'high'
+          ? `Got ${low ? noteName(low.midi) : 'it'}! Now press and hold the highest white key on the far right with one index finger.`
+          : 'Last one: sit as you do when you play, and press middle C with one index finger, in the centre of the key. This one sets the exact position, so take your time.'
     if (calibrationNote) body += `\n\n${calibrationNote}`
     status = RELAY_AVAILABLE
       ? 'Piano: plugged into the headset, or relayed from your computer (dev).'
       : 'Your piano must be plugged into the headset (USB-C) for calibration.'
     rows = [
       [
+        ...(phaseCal === 'low' ? [] : [{ label: '↻ Start over', onClick: restartCalibration }]),
         {
           label: 'Stand-in keyboard',
           onClick: () => setFrame(frameInFrontOf(headPose.position, headPose.forward), 'Stand-in keyboard (not lined up with a real piano).'),
