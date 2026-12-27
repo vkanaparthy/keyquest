@@ -37,17 +37,17 @@ function Backdrop({ season }: { season: Season }) {
   const texture = useMemo(() => {
     const { ctx, texture, widthPx: w, heightPx: h } = createCanvasSurface(WIDTH, HEIGHT, 700)
     drawScenery(ctx, w, h, season.id)
-    // Night sky behind the drawing, then fade the edges so it melts into the room.
+    // Sky behind the drawing, then fade the edges so it melts into the room.
     ctx.globalCompositeOperation = 'destination-over'
     const sky = ctx.createLinearGradient(0, 0, 0, h)
-    sky.addColorStop(0, 'rgba(10, 14, 36, 0.35)')
-    sky.addColorStop(1, 'rgba(22, 32, 62, 0.9)')
+    sky.addColorStop(0, season.sky[0])
+    sky.addColorStop(1, season.sky[1])
     ctx.fillStyle = sky
     ctx.fillRect(0, 0, w, h)
     ctx.globalCompositeOperation = 'destination-in'
     for (const [x1, y1, stops] of [
-      [w, 0, [0, 0.14, 0.86, 1]],
-      [0, h, [0, 0.3, 0.92, 1]],
+      [w, 0, [0, 0.12, 0.88, 1]],
+      [0, h, [0, 0.16, 0.92, 1]],
     ] as const) {
       const fade = ctx.createLinearGradient(0, 0, x1, y1)
       stops.forEach((s, i) => fade.addColorStop(s, i === 0 || i === 3 ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,1)'))
@@ -57,7 +57,7 @@ function Backdrop({ season }: { season: Season }) {
     ctx.globalCompositeOperation = 'source-over'
     texture.needsUpdate = true
     return texture
-  }, [season.id])
+  }, [season])
   useEffect(() => () => texture.dispose(), [texture])
   return (
     <mesh position={[0, BOTTOM + HEIGHT / 2, BACK_Z]} renderOrder={-3} raycast={NO_RAYCAST}>
@@ -174,8 +174,8 @@ export function SeasonScene({ season, centerX, celebrating }: { season: Season; 
   return (
     <group position={[centerX, 0, 0]}>
       <Backdrop season={season} />
-      <Drift season={season} />
-      {celebrating && !reducedMotion() && <Burst season={season} />}
+      {season.drift !== 'none' && <Drift season={season} />}
+      {celebrating && season.burstColors.length > 0 && !reducedMotion() && <Burst season={season} />}
     </group>
   )
 }

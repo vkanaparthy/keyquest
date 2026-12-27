@@ -63,6 +63,8 @@ const CONFETTI = ['🎉', '⭐', '🎵', '✨', '🎹', '🌟']
 
 export function Confetti() {
   const pieces = useSeason()?.confetti ?? CONFETTI
+  // Some themes are for remembering, not celebrating.
+  if (!pieces.length) return null
   return (
     <div className="confetti" aria-hidden>
       {Array.from({ length: 28 }, (_, i) => (

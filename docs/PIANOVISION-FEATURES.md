@@ -74,7 +74,7 @@ KeyQuest: ✅ has it · 🟡 partly · ❌ no
 | # | Feature | Source | KeyQuest |
 |---|---|---|---|
 | 39 | Poke panels with a finger | V | ✅ |
-| 40 | Themed environments around the piano | V, S | 🟡 Christmas and New Year |
+| 40 | Themed environments around the piano | V, S | 🟡 eight holidays |
 | 41 | Themes matched to a song | V | ❌ |
 | 42 | Dark or light mode | P | ❌ dark only |
 | 43 | Multiplayer (listed by the store, not explained) | P | ❌ |

@@ -1369,6 +1369,84 @@ body.in-xr {
     var(--bg);
 }
 
+.season-valentine {
+  --bg: #1e0c1a;
+  --bg-2: #2b1226;
+  --panel: #35162d;
+  --panel-2: #48203c;
+  --accent: #ffb3c8;
+  --season-hover: #5a2a4b;
+  background:
+    radial-gradient(1000px 600px at 15% -10%, rgba(228, 87, 127, 0.18), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(198, 120, 201, 0.16), transparent 60%),
+    var(--bg);
+}
+
+.season-easter {
+  --bg: #141a2c;
+  --bg-2: #1c243c;
+  --panel: #222b47;
+  --panel-2: #303b5e;
+  --accent: #ffd0e4;
+  --season-hover: #3d4a73;
+  background:
+    radial-gradient(1000px 600px at 15% -10%, rgba(255, 214, 170, 0.14), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(201, 176, 242, 0.18), transparent 60%),
+    var(--bg);
+}
+
+.season-memorial {
+  --bg: #0e1522;
+  --bg-2: #151e30;
+  --panel: #1b263b;
+  --panel-2: #27344e;
+  --accent: #e3c4b4;
+  --season-hover: #334260;
+  background:
+    radial-gradient(1000px 600px at 15% -10%, rgba(255, 214, 170, 0.1), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(169, 44, 54, 0.12), transparent 60%),
+    var(--bg);
+}
+
+.season-july4 {
+  --bg: #0a1024;
+  --bg-2: #101a38;
+  --panel: #162247;
+  --panel-2: #21305f;
+  --accent: #ffc2c8;
+  --season-hover: #2d3f78;
+  background:
+    radial-gradient(1000px 600px at 15% -10%, rgba(178, 40, 60, 0.18), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(110, 150, 255, 0.18), transparent 60%),
+    var(--bg);
+}
+
+.season-halloween {
+  --bg: #120a1e;
+  --bg-2: #1b1030;
+  --panel: #241540;
+  --panel-2: #331f56;
+  --accent: #d9b3ff;
+  --season-hover: #432a6e;
+  background:
+    radial-gradient(1000px 600px at 15% -10%, rgba(224, 117, 42, 0.14), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(150, 90, 220, 0.2), transparent 60%),
+    var(--bg);
+}
+
+.season-veterans {
+  --bg: #0d1524;
+  --bg-2: #142035;
+  --panel: #1a2942;
+  --panel-2: #273a59;
+  --accent: #e6cf8a;
+  --season-hover: #33496d;
+  background:
+    radial-gradient(1000px 600px at 15% -10%, rgba(230, 207, 138, 0.12), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(90, 120, 190, 0.18), transparent 60%),
+    var(--bg);
+}
+
 .season button:hover:not(:disabled):not(.primary) {
   background: var(--season-hover);
 }

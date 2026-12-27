@@ -35,7 +35,7 @@ export function SeasonDecor({ quiet }: { quiet: boolean }) {
   return (
     <div className={`season-decor ${quiet ? 'quiet' : ''}`} aria-hidden>
       <canvas ref={ref} />
-      {PIECES.map((p, i) => (
+      {season.drift !== 'none' && PIECES.map((p, i) => (
         <span
           key={i}
           className={season.drift}

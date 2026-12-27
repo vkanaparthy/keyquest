@@ -118,7 +118,7 @@ Host `dist/` on any static HTTPS server. The build includes a web app manifest (
 
 ## Seasonal themes
 
-**Settings → Theme** gives each player a look of their own: **Plain**, **Christmas**, **New Year**, or **Auto**, which follows the calendar (Christmas December 1–26, New Year December 27 to January 6). A theme changes the page colours and scenery, the confetti, and the panels in mixed reality, and puts a scene behind the piano.
+**Settings → Theme** gives each player a look of their own: **Plain**, one of eight holidays, or **Auto**, which follows the calendar: Valentine’s Day (February 7–14), Easter (the week before, to Easter Monday), Memorial Day (that long weekend), the 4th of July (July 1–5), Halloween (October 17–31), Veterans Day (November 8–11), Christmas (December 1–26) and New Year (December 27 to January 6). A theme changes the page colours and scenery, the confetti, and the panels in mixed reality, and puts a scene behind the piano. Memorial Day and Veterans Day are kept quiet: no fireworks, and no confetti at all on Memorial Day.
 
 Themes never change the note colours, and nothing decorative is drawn over the keys or in front of the music. Movement is turned off if the device asks for reduced motion. To add a theme, describe it in `src/themes/seasons.ts`, draw it in `src/themes/scenery.ts`, and give it page colours in `src/styles.css`.
 
