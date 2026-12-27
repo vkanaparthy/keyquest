@@ -2,17 +2,7 @@ import { useEffect, useRef, type RefObject } from 'react'
 import type { PlaySession } from '../engine/playSession'
 import type { Song } from '../music/types'
 import { marksFor } from './marks'
-import { GrandStaff, staffFontsReady } from './staff'
-
-/** Most moments in one bar where a note starts: busy bars need more width to stay readable. */
-function busiestBar(song: Song): number {
-  const perBar = new Map<number, number>()
-  for (const start of new Set(song.notes.map((n) => n.start))) {
-    const bar = Math.floor(start / song.beatsPerBar)
-    perBar.set(bar, (perBar.get(bar) ?? 0) + 1)
-  }
-  return Math.max(0, ...perBar.values())
-}
+import { GrandStaff, busiestBar, staffFontsReady } from './staff'
 
 /**
  * The grand staff above the piano roll on the 2D page. Loaded lazily (the notation library and

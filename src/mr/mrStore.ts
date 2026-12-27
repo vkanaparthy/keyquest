@@ -52,6 +52,8 @@ interface MRState {
   phase: CalibrationPhase
   low: CalibrationPoint | null
   frame: KeyboardFrame | null
+  /** While re-aligning: where the piano was a moment ago, so the instructions can appear there. */
+  previous: KeyboardFrame | null
   /** Last frame from a previous session (valid only if the headset origin didn't move). */
   saved: KeyboardFrame | null
   calibrationNote: string | null
@@ -68,6 +70,9 @@ interface MRState {
   /** The anchor's pose was refined by tracking (no save, no phase change). */
   trackFrame: (frame: KeyboardFrame) => void
   clearAnchorPending: () => void
+  /** True while Adjust overlay is open: tracking must not move the overlay under the adjustments. */
+  adjusting: boolean
+  setAdjusting: (on: boolean) => void
   setLow: (point: CalibrationPoint) => void
   setFrame: (frame: KeyboardFrame, note?: string | null) => void
   restartCalibration: () => void
@@ -85,12 +90,13 @@ export const useMRStore = create<MRState>()((set, get) => ({
   phase: 'low',
   low: null,
   frame: null,
+  previous: null,
   saved: loadSaved(),
   calibrationNote: null,
   anchorPending: false,
   startSession: () =>
-    set({ phase: hasAnchorRecord() ? 'restoring' : 'low', low: null, frame: null, calibrationNote: null, anchorPending: false }),
-  beginCalibration: (note) => set({ phase: 'low', low: null, frame: null, calibrationNote: note, anchorPending: false }),
+    set({ phase: hasAnchorRecord() ? 'restoring' : 'low', low: null, frame: null, previous: null, calibrationNote: null, anchorPending: false }),
+  beginCalibration: (note) => set({ phase: 'low', low: null, frame: null, previous: null, calibrationNote: note, anchorPending: false }),
   calibrated: (frame, note) => {
     get().setFrame(frame, note)
     set({ anchorPending: true })
@@ -99,6 +105,14 @@ export const useMRStore = create<MRState>()((set, get) => ({
     set({ frame, phase: 'ready', low: null, calibrationNote: 'Found your piano from last time. If the glow is off, press Re-align.' }),
   trackFrame: (frame) => set({ frame }),
   clearAnchorPending: () => set({ anchorPending: false }),
+  adjusting: false,
+  setAdjusting: (on) => {
+    const { frame, phase } = get()
+    // Afterwards, anchor the piano again where the overlay was just matched to it. The old anchor
+    // may have drifted meanwhile, and following it again would undo the adjustment.
+    if (!on && phase === 'ready' && frame && !frame.standIn) set({ adjusting: false, anchorPending: true })
+    else set({ adjusting: on })
+  },
   setLow: (point) => set({ low: point, phase: 'high', calibrationNote: null }),
   setFrame: (frame, note = null) => {
     try {
@@ -108,7 +122,7 @@ export const useMRStore = create<MRState>()((set, get) => ({
     }
     set({ frame, saved: frame, phase: 'ready', calibrationNote: note })
   },
-  restartCalibration: () => set({ phase: 'low', low: null, frame: null, calibrationNote: null, anchorPending: false }),
+  restartCalibration: () => set({ phase: 'low', low: null, previous: get().frame ?? get().previous, frame: null, calibrationNote: null, anchorPending: false }),
   adjust: (change) => {
     const frame = get().frame
     if (!frame) return

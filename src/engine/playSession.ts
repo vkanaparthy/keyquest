@@ -129,6 +129,8 @@ export class PlaySession {
   keysHeard = 0
   /** Start of the last note played in wait mode: the roll hurries to it if it was played early. */
   private playedTo = -Infinity
+  /** The note (by start beat) that wait mode is stopped at, and since when, in performance.now() time. */
+  private stoppedAt: { beat: number; since: number } | null = null
   /** midi -> when it last scored a hit, and when that key was let go, for ignoring key bounce. */
   private lastHitAt = new Map<number, number>()
   private lastReleaseAt = new Map<number, number>()
@@ -177,6 +179,12 @@ export class PlaySession {
     if (!this.paused) return
     this.paused = false
     this.lastNow = now
+    this.stoppedAt = null
+  }
+
+  /** How long (ms) wait mode has been stopped at the current note or chord; 0 when it isn't. */
+  stuckMs(now: number): number {
+    return this.waiting && this.stoppedAt ? now - this.stoppedAt.since : 0
   }
 
   /** Index of the first note still waiting to be played, or -1. */
@@ -207,6 +215,8 @@ export class PlaySession {
       if (i >= 0 && next >= this.song.notes[i].start) {
         next = this.song.notes[i].start
         this.waiting = true
+        // Still the same chord while only some of its keys are down.
+        if (!this.stoppedAt || Math.abs(this.stoppedAt.beat - next) > 0.01) this.stoppedAt = { beat: next, since: now }
       } else {
         this.waiting = false
       }

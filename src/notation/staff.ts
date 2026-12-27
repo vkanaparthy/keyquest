@@ -40,6 +40,7 @@ export interface StaffOptions {
   fingers?: boolean
   /** Background; null for transparent. */
   paper?: string | null
+  cornerRadius?: number
 }
 
 const INK = '#1b1a22'
@@ -84,6 +85,16 @@ function spell(midi: number, key: KeySignature): string {
   // C flat belongs to the octave above the key it sits on, and B sharp to the one below.
   const octave = Math.floor(midi / 12) - 1 + (name === 'cb' ? 1 : name === 'b#' ? -1 : 0)
   return `${name}/${octave}`
+}
+
+/** Most moments in one bar where a note starts: busy bars need more width to stay readable. */
+export function busiestBar(song: Song): number {
+  const perBar = new Map<number, number>()
+  for (const start of new Set(song.notes.map((n) => n.start))) {
+    const bar = Math.floor(start / song.beatsPerBar)
+    perBar.set(bar, (perBar.get(bar) ?? 0) + 1)
+  }
+  return Math.max(0, ...perBar.values())
 }
 
 /** Notes of one hand that start together, and how long they're written for. */
@@ -138,10 +149,12 @@ export class GrandStaff {
   private signature = ''
   /** Playhead anchor points for the drawn line: [beat, x in canvas px], sorted by beat. */
   private points: Array<[number, number]> = []
+  /** Left and right edge of each drawn bar, in canvas px. */
+  private barEdges = new Map<number, [number, number]>()
   private scale = 1
 
   constructor(options: StaffOptions) {
-    this.opts = { barsPerLine: 4, fingers: true, paper: '#fbfaf6', ...options }
+    this.opts = { barsPerLine: 4, fingers: true, paper: '#fbfaf6', cornerRadius: 18, ...options }
     this.canvas = document.createElement('canvas')
     this.canvas.width = this.opts.width
     this.canvas.height = this.opts.height
@@ -166,6 +179,10 @@ export class GrandStaff {
     this.signature = ''
   }
 
+  get lineCount(): number {
+    return Math.ceil(this.totalBars / this.opts.barsPerLine)
+  }
+
   /** The line (0-based) that holds `beat`. */
   lineFor(beat: number): number {
     if (!this.song) return 0
@@ -173,13 +190,17 @@ export class GrandStaff {
     return Math.floor(bar / this.opts.barsPerLine)
   }
 
+  /** Shows the line that holds `beat`; see showLine(). */
+  update(beat: number, marks: NoteMark[]): boolean {
+    return this.showLine(this.lineFor(beat), marks)
+  }
+
   /**
-   * Redraws if the visible line or any visible note's mark changed. Returns true when it drew,
+   * Shows one line (blank paper past the end of the song). Redraws if the visible line or any visible note's mark changed. Returns true when it drew,
    * so callers know to refresh a texture.
    */
-  update(beat: number, marks: NoteMark[]): boolean {
+  showLine(line: number, marks: NoteMark[]): boolean {
     if (!this.song) return false
-    const line = this.lineFor(beat)
     const { firstBar, lastBar } = this.lineBars(line)
     const bpb = this.song.beatsPerBar
     const visible = this.song.notes
@@ -207,6 +228,15 @@ export class GrandStaff {
     return pts[pts.length - 1][1]
   }
 
+  /** The bar holding `beat`, in canvas pixels, or null if it isn't on the drawn line. */
+  barBox(beat: number): { left: number; right: number; top: number; bottom: number } | null {
+    if (!this.song) return null
+    const bar = Math.min(this.totalBars - 1, Math.max(0, Math.floor(beat / this.song.beatsPerBar)))
+    const edges = this.barEdges.get(bar)
+    if (!edges) return null
+    return { left: edges[0], right: edges[1], top: (TREBLE_Y + 25) * this.scale, bottom: (BASS_Y + 95) * this.scale }
+  }
+
   /** Vertical extent of the staves in canvas pixels (for sizing a playhead). */
   get staffTopY(): number {
     return (TREBLE_Y + 5) * this.scale
@@ -228,9 +258,8 @@ export class GrandStaff {
     c.clearRect(0, 0, this.canvas.width, this.canvas.height)
     if (this.opts.paper) {
       c.fillStyle = this.opts.paper
-      const r = 18
       c.beginPath()
-      c.roundRect(0, 0, this.canvas.width, this.canvas.height, r)
+      c.roundRect(0, 0, this.canvas.width, this.canvas.height, this.opts.cornerRadius)
       c.fill()
     }
     const ctx = new CanvasContext(c)
@@ -246,6 +275,7 @@ export class GrandStaff {
     const barWidth = (logicalWidth - 2 * MARGIN_X - firstExtra) / bars
     const bpb = song.beatsPerBar
     this.points = []
+    this.barEdges.clear()
 
     const held: Record<Hand, StaveNote | null> = { R: null, L: null }
     let x = MARGIN_X
@@ -292,6 +322,7 @@ export class GrandStaff {
 
       // Playhead anchors: bar start, every note/rest onset, bar end.
       const startX = treble.getNoteStartX()
+      this.barEdges.set(bar, [(first ? startX - 8 : x) * this.scale, (x + width) * this.scale])
       this.points.push([barStart, startX * this.scale])
       for (const v of [tv, bv]) {
         for (const { beat, note } of v.onsets) {

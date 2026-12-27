@@ -40,6 +40,9 @@ export type Screen =
   | { name: 'free' }
   | { name: 'mr'; stepId: string }
 
+/** What stands behind the keys in mixed reality: falling notes, falling notes and staff, or full pages. */
+export type SongViewStyle = 'falling' | 'both' | 'sheet'
+
 export interface Settings {
   provider: Provider
   models: Record<Provider, string>
@@ -55,6 +58,9 @@ export interface Settings {
   latencyCalibratedAt: number | null
   /** Relay this device's piano to the headset (or other open KeyQuest pages). */
   shareMidi: boolean
+  songView: SongViewStyle
+  /** Sheet only, wait mode: light the next key after a few seconds without it. */
+  keyHint: boolean
 }
 
 export const AVATARS = ['🦊', '🐼', '🦁', '🐸', '🐙', '🦄', '🐧', '🐢', '🎩', '🌟', '🎸', '🚀']
@@ -123,6 +129,8 @@ export const useAppStore = create<AppState>()(
         latencyMs: 0,
         latencyCalibratedAt: null,
         shareMidi: true,
+        songView: 'both',
+        keyHint: true,
       },
       screen: { name: 'profiles' },
 
@@ -227,8 +235,19 @@ export function useMyProgress(): Record<string, StepProgress> {
   return useAppStore((s) => (s.activeProfileId ? (s.progress[s.activeProfileId] ?? EMPTY_PROGRESS) : EMPTY_PROGRESS))
 }
 
-/** A step is unlocked when it is the first step, or the required step before it has enough stars. */
+/**
+ * TESTING: opens every step under `npm run dev`. Production builds always lock steps as usual.
+ * Set to false to see the locks in development.
+ */
+export const UNLOCK_ALL = import.meta.env.DEV && true
+
+/** Every step can be opened when testing; otherwise only those the player has reached. */
 export function isUnlocked(stepId: string, progress: Record<string, StepProgress>): boolean {
+  return UNLOCK_ALL || isReached(stepId, progress)
+}
+
+/** A step is reached when it is the first step, or the required step before it has enough stars. */
+export function isReached(stepId: string, progress: Record<string, StepProgress>): boolean {
   const before = requiredBefore(stepId)
   return !before || (progress[before.id]?.stars ?? 0) >= STARS_TO_UNLOCK
 }

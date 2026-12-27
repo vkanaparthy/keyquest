@@ -3,7 +3,7 @@ import { RoundedBox } from '@react-three/drei'
 import type { Vector3 } from 'three'
 import { ALL_STEPS, STARS_TO_UNLOCK, requiredBefore } from '../content/lessons'
 import { READING_LEVELS, isReadingLevelUnlocked, newReadingStepId, parseReadingStepId, readingProgressKey } from '../core/drills/reading'
-import { isUnlocked, useMyProgress, type StepProgress } from '../store/useAppStore'
+import { UNLOCK_ALL, isUnlocked, useMyProgress, type StepProgress } from '../store/useAppStore'
 import { isImported, useSongLibrary } from '../store/useSongLibrary'
 import type { SongStep } from '../music/types'
 import { DEFAULT_PANEL_COLORS, useSeason } from '../themes/seasons'
@@ -80,7 +80,7 @@ function readingItems(progress: Record<string, StepProgress>, currentId: string)
   const currentLevel = parseReadingStepId(currentId)?.level
   return READING_LEVELS.map((level, i) => {
     const current = level.id === currentLevel
-    const unlocked = current || isReadingLevelUnlocked(level.id, progress)
+    const unlocked = current || UNLOCK_ALL || isReadingLevelUnlocked(level.id, progress)
     return {
       key: level.id,
       title: `${level.id} · ${level.title}`,

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
 import { useXR } from '@react-three/xr'
-import { CanvasTexture, Color, DoubleSide, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
+import { BufferGeometry, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, Quaternion, SRGBColorSpace, Vector3 } from 'three'
 import { findStep, nextStepId } from '../content/lessons'
 import { newReadingStepId, parseReadingStepId } from '../core/drills/reading'
 import { PlaySession, type PlayResult } from '../engine/playSession'
@@ -12,20 +12,23 @@ import { celebrate, click, unlockAudio } from '../services/audio'
 import { coachFeedback, type CoachConfig, type CoachReply } from '../services/coach'
 import { connectMidi, heldNotes, pianoHelp, pianoReady } from '../services/input'
 import { PROVIDERS } from '../services/localAiClient'
-import { PIANO_HIGH, PIANO_LOW, isBlackKey, noteName, pitchClass } from '../music/theory'
+import { PIANO_HIGH, PIANO_LOW, isBlackKey, letterName, noteName, pitchClass } from '../music/theory'
 import type { Hand, PlayMode, Song, SongStep } from '../music/types'
 import { GrandStaff, staffFontsReady } from '../notation/staff'
 import { marksFor } from '../notation/marks'
-import { useAppStore } from '../store/useAppStore'
+import { UNLOCK_ALL, useAppStore, type SongViewStyle } from '../store/useAppStore'
 import { DEFAULT_PANEL_COLORS, useSeason } from '../themes/seasons'
 import { Button3D } from './Button3D'
 import { SeasonScene } from './SeasonScene'
+import { SHEET_HALF_W, SheetPages } from './SheetPages'
 import { SongPicker } from './SongPicker'
 import { useCardTexture } from './canvasTexture'
-import { KEY, MAX_WHITE_WIDTH, MIN_WHITE_WIDTH, frameFromPresses, frameInFrontOf, frameTransform, keyCenterX, keyWidth, whitesBelow, type KeyboardFrame } from './keyboardFrame'
+import { KEY, MAX_WHITE_WIDTH, MIN_WHITE_WIDTH, frameFromPresses, frameInFrontOf, frameTransform, keyCenterX, keyWidth, markWidth, snapOffset, toKeyboard, whitesBelow, type KeyboardFrame } from './keyboardFrame'
 import { handTips, headPose, recordTips, tipHistory, useMRStore } from './mrStore'
 import { loadAnchorRecord, saveAnchorRecord } from './keyboardAnchor'
 import { RELAY_AVAILABLE, type NoteEvent } from '../services/input'
+import { PoseSteadier, headingOf, rightOf } from './steadyPose'
+import { DiagRecorder, sendDiag } from './headsetDiag'
 
 /** Decorative meshes ignore pointers (fingers and rays pass straight through them). */
 const NO_RAYCAST = () => null
@@ -35,15 +38,45 @@ const HAND_COLORS: Record<Hand, string> = { R: '#ff9f43', L: '#4aa8ff' }
 const GOOD = '#3ddc97'
 const WRONG = '#ff5d6c'
 const HELD = '#b79cff'
-/** Every key is tinted while lining up, so you can compare the overlay with the real keys. */
-const ALIGN_TINT = '#8f6bff'
+/** Key outlines while lining up: a colour that shows on both white and black keys. */
+const ALIGN_COLOR = '#00b8d4'
 const METERS_PER_SECOND = 0.15
-/** Shorter than before, so the grand staff can float just above the falling notes. */
-const WATERFALL_HEIGHT = 0.26
+/** Length of the falling-note track. */
+const WATERFALL_HEIGHT = 0.32
+/**
+ * The track starts right at the back of the keys and leans well back, so it carries on where the
+ * keys end. Upright, notes high on it looked shifted by a key or more unless your head was
+ * directly in front of them.
+ */
+const WATERFALL_BASE: [number, number, number] = [0, 0.006, KEY.whiteBackZ - 0.003]
+const WATERFALL_LEAN = -Math.PI / 3
+/** Bottom edge of the staff in the Both view, clear of the track behind it. */
+const STAFF_BOTTOM_Y = 0.3
+
+const SONG_VIEWS: Array<{ id: SongViewStyle; label: string }> = [
+  { id: 'falling', label: 'Falling notes' },
+  { id: 'both', label: 'Both' },
+  { id: 'sheet', label: 'Sheet only' },
+]
+/** Sheet only, wait mode: how long to look for the key before it lights up. */
+const HINT_AFTER_MS = 4000
 
 /* ------------------------------------------------------------------ */
 /* Trackers                                                           */
 /* ------------------------------------------------------------------ */
+
+const FINGERTIPS = ['thumb-tip', 'index-finger-tip', 'middle-finger-tip', 'ring-finger-tip', 'pinky-finger-tip'] as const
+/** Development only: recent positions of all ten fingertips, for the headset log. */
+const allTips: Array<{ t: number; tips: Array<Vector3 | null> }> = []
+
+function lowestTips(event: NoteEvent): Array<Vector3 | null> {
+  const from = performance.now() - (event.source === 'remote' ? LOOKBACK_REMOTE_MS : LOOKBACK_LOCAL_MS)
+  const out = new Array<Vector3 | null>(10).fill(null)
+  for (const { t, tips } of allTips) {
+    if (t >= from) tips.forEach((p, i) => p && (!out[i] || p.y < out[i].y) && (out[i] = p))
+  }
+  return out
+}
 
 /** Copies head pose and index fingertips into module refs every frame. */
 function Trackers() {
@@ -55,9 +88,17 @@ function Trackers() {
     if (!frame || !refSpace || !session) return
     let left: Vector3 | null = null
     let right: Vector3 | null = null
+    const tips = new Array<Vector3 | null>(10).fill(null)
     for (const source of session.inputSources) {
       const hand = source.hand
       if (!hand) continue
+      if (RELAY_AVAILABLE && frame.getJointPose) {
+        FINGERTIPS.forEach((name, i) => {
+          const space = hand.get(name)
+          const p = space && frame.getJointPose!(space, refSpace)?.transform.position
+          if (p) tips[i + (source.handedness === 'left' ? 0 : 5)] = new Vector3(p.x, p.y, p.z)
+        })
+      }
       const joint = hand.get('index-finger-tip')
       if (!joint || !frame.getJointPose) continue
       const pose = frame.getJointPose(joint, refSpace)
@@ -69,6 +110,10 @@ function Trackers() {
     handTips.left = left
     handTips.right = right
     const now = performance.now()
+    if (RELAY_AVAILABLE) {
+      allTips.push({ t: now, tips })
+      while (now - allTips[0].t > 800) allTips.shift()
+    }
     if (left || right) {
       handTips.updated = now
       recordTips(now, left, right)
@@ -307,6 +352,8 @@ function AnchorManager() {
   const anchorRef = useRef<XRAnchor | null>(null)
   const saving = useRef(false)
   const restoreTried = useRef(false)
+  const steadier = useRef(new PoseSteadier())
+  const diag = useRef(new DiagRecorder())
   const v = useMemo(() => ({ q: new Quaternion(), right: new Vector3(), origin: new Vector3() }), [])
 
   // Start of a session: look for last time's anchor.
@@ -343,15 +390,38 @@ function AnchorManager() {
     return () => window.clearTimeout(timer)
   }, [session])
 
+  // Where fingers land compared with the drawn keys, for the development log.
+  useNoteEvents((event) => {
+    const { frame, phase } = useMRStore.getState()
+    if (!RELAY_AVAILABLE || event.type !== 'on' || phase !== 'ready' || !frame || frame.standIn) return
+    // [right of the key's centre, above the drawn key surface, toward the player from the press point]
+    const from = (p: Vector3) => {
+      const local = toKeyboard(frame, p)
+      return [local.x - keyCenterX(frame, event.midi), local.y, local.z].map((m) => Math.round(m * 1000))
+    }
+    sendDiag({
+      kind: 'press',
+      note: noteName(event.midi),
+      source: event.source,
+      indexTipOffsetMm: pressCandidates(event).map((c) => from(c.position)),
+      // Thumb to little finger, left hand then right: each one's lowest point around the press.
+      tipsMm: lowestTips(event).map((p) => p && from(p)),
+      headMm: from(headPose.position),
+      view: useAppStore.getState().settings.songView,
+    })
+  })
+
   useFrame((_state, _delta, xrFrame?: XRFrame) => {
     if (!xrFrame || !refSpace || !session) return
     const st = useMRStore.getState()
+    if (RELAY_AVAILABLE) diag.current.frame(performance.now(), st.frame, session.frameRate)
 
     // After calibration: replace the anchor with one at the newly measured lowest key.
     if (st.anchorPending && st.frame && !st.frame.standIn && !saving.current) {
       st.clearAnchorPending()
       const old = anchorRef.current
       anchorRef.current = null // don't let the old anchor move the new overlay
+      steadier.current.reset()
       if (!xrFrame.createAnchor) {
         old?.delete()
         return
@@ -424,12 +494,16 @@ function AnchorManager() {
     }
     const frame = st.frame
     if (st.phase !== 'ready' || !frame || frame.standIn) return
-    // Only re-render when tracking moved the anchor noticeably (2 mm or ~0.2°).
-    const moved = v.origin.distanceTo(new Vector3(...frame.origin))
-    const turned = 1 - v.right.dot(new Vector3(...frame.right).normalize())
-    if (moved > 0.002 || turned > 6e-6) {
-      st.trackFrame({ ...frame, origin: [p.x, p.y, p.z], right: [v.right.x, 0, v.right.z] })
+    if (RELAY_AVAILABLE) diag.current.anchor(v.origin)
+    if (st.adjusting) {
+      steadier.current.reset()
+      return
     }
+    const shown = { origin: new Vector3(...frame.origin), heading: headingOf(new Vector3(...frame.right)) }
+    const next = steadier.current.update(performance.now(), v.origin, headingOf(v.right), shown)
+    if (!next) return
+    diag.current.moves++
+    st.trackFrame({ ...frame, origin: next.origin.toArray(), right: rightOf(next.heading) })
   })
 
   return null
@@ -439,8 +513,14 @@ function AnchorManager() {
 /* Keys and waterfall (in keyboard space)                             */
 /* ------------------------------------------------------------------ */
 
+/** A handful of different labels, each used many times. */
+const labelTextures = new Map<string, CanvasTexture>()
+
 function useLabelTexture(text: string, color: string, bg: string | null): CanvasTexture {
   return useMemo(() => {
+    const id = `${text}|${color}|${bg}`
+    const cached = labelTextures.get(id)
+    if (cached) return cached
     const canvas = document.createElement('canvas')
     canvas.width = 128
     canvas.height = 128
@@ -458,6 +538,7 @@ function useLabelTexture(text: string, color: string, bg: string | null): Canvas
     ctx.fillText(text, 64, 68)
     const texture = new CanvasTexture(canvas)
     texture.colorSpace = SRGBColorSpace
+    labelTextures.set(id, texture)
     return texture
   }, [text, color, bg])
 }
@@ -472,7 +553,19 @@ function FingerLabel({ finger, position }: { finger: number; position: [number, 
   )
 }
 
-function CLabel({ midi, frame }: { midi: number; frame: KeyboardFrame }) {
+/** The note's letter, on its falling bar. */
+function LetterLabel({ midi }: { midi: number }) {
+  const texture = useLabelTexture(letterName(midi), '#1b1630', null)
+  return (
+    <mesh raycast={NO_RAYCAST}>
+      <planeGeometry args={[0.018, 0.018]} />
+      <meshBasicMaterial map={texture} transparent depthWrite={false} />
+    </mesh>
+  )
+}
+
+/** Name of a key, in front of it. */
+function KeyName({ midi, frame }: { midi: number; frame: KeyboardFrame }) {
   const texture = useLabelTexture(noteName(midi), midi === 60 ? '#ff9f43' : 'rgba(255,255,255,0.85)', null)
   return (
     <mesh position={[keyCenterX(frame, midi), 0.003, KEY.whiteFrontZ + 0.012]} rotation={[-Math.PI / 2.6, 0, 0]} raycast={NO_RAYCAST}>
@@ -487,7 +580,11 @@ interface OverlayProps {
   sessionRef: React.RefObject<PlaySession | null>
 }
 
-function KeyGlows({ frame, sessionRef, showAll }: OverlayProps & { showAll: boolean }) {
+/** From this long before its beat, a key lights up fully: play it now. */
+const DUE_BEATS = 0.12
+
+/** `guide`: always light the next keys, only when the player is stuck, or never. */
+function KeyGlows({ frame, sessionRef, guide }: OverlayProps & { guide: 'always' | 'stuck' | 'never' }) {
   const keys = useMemo(() => {
     const list: number[] = []
     for (let m = PIANO_LOW; m <= PIANO_HIGH; m++) list.push(m)
@@ -500,8 +597,11 @@ function KeyGlows({ frame, sessionRef, showAll }: OverlayProps & { showAll: bool
     const now = performance.now()
     const session = sessionRef.current
     const upcoming = new Map<number, Hand>()
-    if (session && session.started && !session.finished) {
+    let due = new Set<number>()
+    const guided = guide === 'always' || (guide === 'stuck' && (session?.stuckMs(now) ?? 0) > HINT_AFTER_MS)
+    if (session && session.started && !session.finished && guided) {
       const set = session.upcomingMidis(session.waiting ? 0.01 : 0.6)
+      due = session.upcomingMidis(DUE_BEATS)
       session.song.notes.forEach((n, i) => {
         if (set.has(n.midi) && session.judgements[i].status === 'pending') upcoming.set(n.midi, n.hand)
       })
@@ -515,13 +615,10 @@ function KeyGlows({ frame, sessionRef, showAll }: OverlayProps & { showAll: bool
       const held = heldNotes.has(midi)
       const hand = upcoming.get(midi)
       let opacity = 0
-      if (showAll) {
-        color.set(ALIGN_TINT)
-        opacity = isBlackKey(midi) ? 0.75 : 0.45
-      }
       if (hand) {
         color.set(HAND_COLORS[hand])
-        opacity = session?.waiting ? 0.45 + 0.3 * Math.sin(now / 150) : 0.55
+        // Coming next is only a hint. Lit fully, it looked like the key for the note being played.
+        opacity = !due.has(midi) ? 0.15 : session?.waiting ? 0.6 + 0.25 * Math.sin(now / 150) : 0.75
       }
       if (held) {
         color.set(flashKind === 'wrong' ? WRONG : flashKind === 'good' ? GOOD : HELD)
@@ -553,11 +650,62 @@ function KeyGlows({ frame, sessionRef, showAll }: OverlayProps & { showAll: bool
             visible={false}
             raycast={NO_RAYCAST}
           >
-            <planeGeometry args={[keyWidth(frame, midi), front - back]} />
+            <planeGeometry args={[markWidth(frame, midi), front - back]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} side={DoubleSide} />
           </mesh>
         )
       })}
+    </>
+  )
+}
+
+/**
+ * Shown while lining up: the edges of every key, to match with the gaps between the real ones.
+ * The fill is light, so the real keys stay visible; C keys are filled a little more, to find your
+ * place by. Two meshes for the whole keyboard.
+ */
+function KeyOutlines({ frame }: { frame: KeyboardFrame }) {
+  const [edges, fill] = useMemo(() => {
+    const T = 0.0014 // line thickness
+    const lines: number[] = []
+    const fills: number[] = []
+    const rect = (out: number[], x0: number, x1: number, z0: number, z1: number, y: number) =>
+      out.push(x0, y, z0, x0, y, z1, x1, y, z1, x0, y, z0, x1, y, z1, x1, y, z0)
+    const half = frame.whiteWidth / 2
+    for (let m = PIANO_LOW; m <= PIANO_HIGH; m++) {
+      const x = keyCenterX(frame, m)
+      if (isBlackKey(m)) {
+        const w = keyWidth(frame, m) / 2
+        const y = KEY.blackTopY + 0.002
+        rect(lines, x - w, x - w + T, KEY.blackBackZ, KEY.blackFrontZ, y)
+        rect(lines, x + w - T, x + w, KEY.blackBackZ, KEY.blackFrontZ, y)
+        rect(lines, x - w, x + w, KEY.blackFrontZ - T, KEY.blackFrontZ, y)
+        continue
+      }
+      // The gap to the next white key. Beside a black key only its front part can be seen.
+      const gapBack = isBlackKey(m + 1) ? KEY.blackFrontZ : KEY.whiteBackZ
+      if (m === PIANO_LOW) rect(lines, x - half - T / 2, x - half + T / 2, KEY.whiteBackZ, KEY.whiteFrontZ, 0.002)
+      rect(lines, x + half - T / 2, x + half + T / 2, gapBack, KEY.whiteFrontZ, 0.002)
+      rect(lines, x - half, x + half, KEY.whiteFrontZ - T, KEY.whiteFrontZ, 0.002)
+      if (pitchClass(m) === 0) rect(fills, x - half, x + half, KEY.blackFrontZ, KEY.whiteFrontZ, 0.0015)
+    }
+    return [lines, fills].map((points) => new BufferGeometry().setAttribute('position', new Float32BufferAttribute(points, 3)))
+  }, [frame])
+  useEffect(
+    () => () => {
+      edges.dispose()
+      fill.dispose()
+    },
+    [edges, fill],
+  )
+  return (
+    <>
+      <mesh geometry={fill} raycast={NO_RAYCAST} frustumCulled={false}>
+        <meshBasicMaterial color={ALIGN_COLOR} transparent opacity={0.22} depthWrite={false} side={DoubleSide} toneMapped={false} />
+      </mesh>
+      <mesh geometry={edges} raycast={NO_RAYCAST} frustumCulled={false}>
+        <meshBasicMaterial color={ALIGN_COLOR} transparent opacity={0.95} depthWrite={false} side={DoubleSide} toneMapped={false} />
+      </mesh>
     </>
   )
 }
@@ -568,6 +716,7 @@ function Waterfall({ frame, sessionRef }: OverlayProps) {
   const session = sessionRef.current
   const groupRefs = useRef<Array<Group | null>>([])
   const barRefs = useRef<Array<Mesh | null>>([])
+  const letterRefs = useRef<Array<Group | null>>([])
   const materials = useMemo(
     () => ({
       R: new MeshBasicMaterial({ color: HAND_COLORS.R }),
@@ -598,17 +747,19 @@ function Waterfall({ frame, sessionRef }: OverlayProps) {
       const group = groupRefs.current[i]
       const bar = barRefs.current[i]
       if (!group || !bar) return
-      const bottom = KEY.hitLineY + (note.start - s.beat) * metersPerBeat
+      const bottom = (note.start - s.beat) * metersPerBeat
       const height = Math.max(0.006, note.dur * metersPerBeat - 0.004)
       const top = bottom + height
       // Clip to the waterfall area: from the hit line up to its top.
-      const visibleBottom = Math.max(bottom, KEY.hitLineY - 0.002)
-      const visibleTop = Math.min(top, KEY.hitLineY + WATERFALL_HEIGHT)
+      const visibleBottom = Math.max(bottom, -0.002)
+      const visibleTop = Math.min(top, WATERFALL_HEIGHT)
       group.visible = visibleTop > visibleBottom + 0.001
       if (!group.visible) return
       group.position.y = visibleBottom
       bar.scale.y = visibleTop - visibleBottom
       bar.position.y = (visibleTop - visibleBottom) / 2
+      const letter = letterRefs.current[i]
+      if (letter) letter.visible = visibleTop - visibleBottom > 0.042
       const j = s.judgements[i]
       if (!j) return
       bar.material = j.status === 'hit' ? materials.hit : j.status === 'missed' ? materials.missed : materials[note.hand]
@@ -617,9 +768,9 @@ function Waterfall({ frame, sessionRef }: OverlayProps) {
 
   if (!session) return null
   return (
-    <group position={[0, 0, KEY.waterfallZ]}>
+    <group>
       {visible.map(({ note, i }) => {
-        const w = keyWidth(frame, note.midi) * 0.9
+        const w = markWidth(frame, note.midi)
         return (
           <group
             key={`${note.midi}-${note.start}-${i}`}
@@ -638,10 +789,61 @@ function Waterfall({ frame, sessionRef }: OverlayProps) {
               <boxGeometry args={[w, 1, 0.006]} />
             </mesh>
             {note.finger && <FingerLabel finger={note.finger} position={[0, 0.011, 0.005]} />}
+            <group
+              ref={(g) => {
+                letterRefs.current[i] = g
+              }}
+              position={[0, 0.03, 0.005]}
+              visible={false}
+            >
+              <LetterLabel midi={note.midi} />
+            </group>
           </group>
         )
       })}
     </group>
+  )
+}
+
+/** The song's keys, with the hand that plays each. */
+function songKeys(song: Song): Array<[number, Hand]> {
+  return [...new Map(song.notes.map((n) => [n.midi, n.hand]))]
+}
+
+/** A faint lane up the track for each key the song uses, to show which key a note belongs to. */
+function TrackLanes({ frame, song }: { frame: KeyboardFrame; song: Song }) {
+  const keys = useMemo(() => songKeys(song), [song])
+  return (
+    <>
+      {keys.map(([midi, hand]) => (
+        <mesh key={midi} position={[keyCenterX(frame, midi), WATERFALL_HEIGHT / 2, -0.004]} raycast={NO_RAYCAST}>
+          <planeGeometry args={[markWidth(frame, midi), WATERFALL_HEIGHT]} />
+          <meshBasicMaterial color={HAND_COLORS[hand]} transparent opacity={0.16} depthWrite={false} />
+        </mesh>
+      ))}
+    </>
+  )
+}
+
+/** The same lanes, carried on over the keys themselves, with each key's name. */
+function KeyLanes({ frame, song }: { frame: KeyboardFrame; song: Song }) {
+  const keys = useMemo(() => songKeys(song), [song])
+  return (
+    <>
+      {/* Every C is already labelled; black keys have no room. */}
+      {keys.map(([midi]) => pitchClass(midi) !== 0 && !isBlackKey(midi) && <KeyName key={`name-${midi}`} midi={midi} frame={frame} />)}
+      {keys.map(([midi, hand]) => {
+        const black = isBlackKey(midi)
+        const front = black ? KEY.blackFrontZ : KEY.whiteFrontZ
+        const back = black ? KEY.blackBackZ : KEY.whiteBackZ
+        return (
+          <mesh key={midi} position={[keyCenterX(frame, midi), (black ? KEY.blackTopY : 0) + 0.0015, (front + back) / 2]} rotation={[-Math.PI / 2, 0, 0]} raycast={NO_RAYCAST}>
+            <planeGeometry args={[markWidth(frame, midi), front - back]} />
+            <meshBasicMaterial color={HAND_COLORS[hand]} transparent opacity={0.14} depthWrite={false} />
+          </mesh>
+        )
+      })}
+    </>
   )
 }
 
@@ -727,9 +929,8 @@ function StaffBoard({ song, sessionRef, centerX }: { song: Song; sessionRef: Rea
     cursor.scale.y = bottom - top
   })
 
-  const bottomY = KEY.hitLineY + WATERFALL_HEIGHT + 0.03
   return (
-    <group position={[centerX, bottomY + STAFF_H / 2, KEY.waterfallZ - 0.02]} rotation={[STAFF_TILT, 0, 0]}>
+    <group position={[centerX, STAFF_BOTTOM_Y + STAFF_H / 2, KEY.waterfallZ - 0.02]} rotation={[STAFF_TILT, 0, 0]}>
       <mesh raycast={NO_RAYCAST} visible={ready}>
         <planeGeometry args={[STAFF_W, STAFF_H]} />
         <meshBasicMaterial map={texture} transparent toneMapped={false} />
@@ -745,6 +946,8 @@ function StaffBoard({ song, sessionRef, centerX }: { song: Song; sessionRef: Rea
 function KeyboardOverlay({ frame, sessionRef, songRange, song, aligning, celebrating }: OverlayProps & { songRange: [number, number] | null; song: Song | null; aligning: boolean; celebrating: boolean }) {
   const { position, quaternion } = useMemo(() => frameTransform(frame), [frame])
   const season = useSeason()
+  const view = useAppStore((s) => s.settings.songView)
+  const keyHint = useAppStore((s) => s.settings.keyHint)
   const lineRef = useRef<Mesh>(null)
   const [lo, hi] = songRange ?? [PIANO_LOW, PIANO_HIGH]
   const left = keyCenterX(frame, lo) - frame.whiteWidth
@@ -766,24 +969,35 @@ function KeyboardOverlay({ frame, sessionRef, songRange, song, aligning, celebra
   return (
     <group position={position} quaternion={quaternion}>
       {frame.standIn && <GhostKeys frame={frame} />}
-      <KeyGlows frame={frame} sessionRef={sessionRef} showAll={aligning} />
+      <KeyGlows frame={frame} sessionRef={sessionRef} guide={view !== 'sheet' ? 'always' : keyHint ? 'stuck' : 'never'} />
+      {aligning && <KeyOutlines frame={frame} />}
       {cs.map((m) => (
-        <CLabel key={m} midi={m} frame={frame} />
+        <KeyName key={m} midi={m} frame={frame} />
       ))}
-      {songRange && (
+      {/* The music makes way for the alignment panel, which stands in its place. */}
+      {songRange && !aligning && (
         <>
           {season && <SeasonScene season={season} centerX={(left + right) / 2} celebrating={celebrating} />}
-          {/* Waterfall backdrop and hit line. Darker over scenery, so the notes stay easy to read. */}
-          <mesh position={[(left + right) / 2, KEY.hitLineY + WATERFALL_HEIGHT / 2, KEY.waterfallZ - 0.006]} raycast={NO_RAYCAST}>
-            <planeGeometry args={[right - left, WATERFALL_HEIGHT]} />
-            <meshBasicMaterial color="#120f1d" transparent opacity={season ? 0.88 : 0.55} depthWrite={false} />
-          </mesh>
-          <mesh ref={lineRef} position={[(left + right) / 2, KEY.hitLineY, KEY.waterfallZ + 0.004]} raycast={NO_RAYCAST}>
-            <planeGeometry args={[right - left, 0.003]} />
-            <meshBasicMaterial color="#ffffff" transparent opacity={0.8} depthWrite={false} />
-          </mesh>
-          <Waterfall frame={frame} sessionRef={sessionRef} />
-          {song && <StaffBoard song={song} sessionRef={sessionRef} centerX={(left + right) / 2} />}
+          {view === 'sheet' && song && <SheetPages song={song} sessionRef={sessionRef} centerX={(left + right) / 2} />}
+        </>
+      )}
+      {songRange && !aligning && view !== 'sheet' && (
+        <>
+          {song && <KeyLanes frame={frame} song={song} />}
+          <group position={WATERFALL_BASE} rotation={[WATERFALL_LEAN, 0, 0]}>
+            {/* Backdrop and hit line. Darker over scenery, so the notes stay easy to read. */}
+            <mesh position={[(left + right) / 2, WATERFALL_HEIGHT / 2, -0.006]} raycast={NO_RAYCAST}>
+              <planeGeometry args={[right - left, WATERFALL_HEIGHT]} />
+              <meshBasicMaterial color="#120f1d" transparent opacity={season ? 0.88 : 0.55} depthWrite={false} />
+            </mesh>
+            <mesh ref={lineRef} position={[(left + right) / 2, 0, 0.004]} raycast={NO_RAYCAST}>
+              <planeGeometry args={[right - left, 0.003]} />
+              <meshBasicMaterial color="#ffffff" transparent opacity={0.8} depthWrite={false} />
+            </mesh>
+            {song && <TrackLanes frame={frame} song={song} />}
+            <Waterfall frame={frame} sessionRef={sessionRef} />
+          </group>
+          {song && view === 'both' && <StaffBoard song={song} sessionRef={sessionRef} centerX={(left + right) / 2} />}
         </>
       )}
     </group>
@@ -889,26 +1103,41 @@ function PlayingPanel({ sessionRef, total, ...panel }: Omit<React.ComponentProps
   )
 }
 
+/** The idle panel has one more row. Taller upward only, so the lower buttons stay put. */
+const TALL_PANEL_H = PANEL_H + 0.055
+
 const ALIGN_PANEL_H = 0.42
 /** How far one press moves things, in millimetres. */
 const ALIGN_STEPS = [1, 2, 5, 20]
+/** A snap further than this (about 3 keys) means the fingertip was misread, or the line-up is no use. */
+const MAX_SNAP = 0.07
 
-/** Beside the song: the main panel on the left, the alignment panel on the right, both turned toward the player. */
-function besideSong(frame: KeyboardFrame, songRange: [number, number] | null, side: 'left' | 'right'): { position: Vector3; rotationY: number } {
+/** Where the panel goes: left of the song, turned toward the player. */
+function besideSong(frame: KeyboardFrame, songRange: [number, number] | null): { position: Vector3; rotationY: number } {
   const { position, quaternion } = frameTransform(frame)
   const [lo, hi] = songRange ?? [60, 60]
-  // Clear both the song's keys and the staff, which is wider than the keys in short songs.
+  // Clear the song's keys and the staff or pages, which are wider than the keys in short songs.
+  // Always the wider of the two, so the panel doesn't move under your finger when the view changes.
+  const half = Math.max(STAFF_W / 2, SHEET_HALF_W)
   const centre = (keyCenterX(frame, lo) + keyCenterX(frame, hi)) / 2
   const clear = PANEL_W / 2 + 0.06
-  const local =
-    side === 'left'
-      ? new Vector3(Math.min(keyCenterX(frame, lo), centre - STAFF_W / 2) - clear, 0.2, KEY.waterfallZ + 0.02)
-      : new Vector3(Math.max(keyCenterX(frame, hi), centre + STAFF_W / 2) + clear, 0.24, KEY.waterfallZ + 0.02)
+  const local = new Vector3(Math.min(keyCenterX(frame, lo), centre - half) - clear, 0.2, KEY.waterfallZ + 0.02)
   // Face the player (the keyboard's "toward" direction), turned a little toward the keys.
   const toward = new Vector3(0, 0, 1).applyQuaternion(quaternion)
   return {
     position: local.applyQuaternion(quaternion).add(position),
-    rotationY: Math.atan2(toward.x, toward.z) + (side === 'left' ? 0.5 : -0.5),
+    rotationY: Math.atan2(toward.x, toward.z) + 0.5,
+  }
+}
+
+/** Where the alignment panels go: standing right behind the keys, in the middle of the song's range. */
+function aboveKeys(frame: KeyboardFrame, songRange: [number, number] | null, height: number): { position: Vector3; rotationY: number } {
+  const { position, quaternion } = frameTransform(frame)
+  const [lo, hi] = songRange ?? [60, 60]
+  const toward = new Vector3(0, 0, 1).applyQuaternion(quaternion)
+  return {
+    position: new Vector3((keyCenterX(frame, lo) + keyCenterX(frame, hi)) / 2, 0.06 + height / 2, KEY.waterfallZ - 0.02).applyQuaternion(quaternion).add(position),
+    rotationY: Math.atan2(toward.x, toward.z),
   }
 }
 
@@ -916,15 +1145,42 @@ function besideSong(frame: KeyboardFrame, songRange: [number, number] | null, si
 function AlignPanel({ frame, songRange, onClose }: { frame: KeyboardFrame; songRange: [number, number] | null; onClose: () => void }) {
   const { adjust, nudge, swingEnd, stretchEnd, restartCalibration } = useMRStore.getState()
   // Both are taken once, on opening: the panel must not move under your finger as the overlay does.
-  const [place] = useState(() => besideSong(frame, songRange, 'right'))
+  const [place] = useState(() => aboveKeys(frame, songRange, ALIGN_PANEL_H))
   const [before] = useState(() => ({ nudge: frame.nudge, yaw: frame.yaw ?? 0, whiteWidth: frame.whiteWidth }))
   const [step, setStep] = useState(2)
   const m = step / 1000
+  useEffect(() => {
+    useMRStore.getState().setAdjusting(true)
+    return () => useMRStore.getState().setAdjusting(false)
+  }, [])
+  const [snapping, setSnapping] = useState(false)
+  const [snapNote, setSnapNote] = useState<string | null>(null)
+  useNoteEvents((event) => {
+    if (!snapping || event.type !== 'on') return
+    const offsets = pressCandidates(event).map((c) => snapOffset(frame, c.position, event.midi))
+    if (offsets.length === 0) {
+      setSnapNote('I can’t see your hands. Put the controllers down, then press the key again.')
+      return
+    }
+    const dx = offsets.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a))
+    const mm = Math.round(Math.abs(dx) * 1000)
+    if (Math.abs(dx) > MAX_SNAP) {
+      setSnapNote(`Your finger looked ${mm} mm away from ${noteName(event.midi)}. Try again, or press Re-align.`)
+      return
+    }
+    nudge(0, dx)
+    setSnapping(false)
+    setSnapNote(mm === 0 ? `${noteName(event.midi)} was already lined up.` : `Lined up with ${noteName(event.midi)}: moved ${mm} mm to the ${dx > 0 ? 'right' : 'left'}.`)
+  })
   const changed = frame.whiteWidth !== before.whiteWidth || (frame.yaw ?? 0) !== before.yaw || frame.nudge.some((n, i) => n !== before.nudge[i])
   return (
     <Panel
       title="Line up the keys"
-      body="Match the LEFT end with the arrows, then the RIGHT end with key width and turn."
+      body={
+        snapping
+          ? `Press one white key near the middle of your piano with your index finger, in the centre of the key.${snapNote ? `\n${snapNote}` : ''}`
+          : (snapNote ?? 'Match the blue lines to the gaps between your keys. Start with Snap to a key, then use the arrows. If only the right end is off, use Narrower, Wider or Turn.')
+      }
       status={`Each press moves ${step} mm · keys ${(frame.whiteWidth * 1000).toFixed(2)} mm wide`}
       position={place.position}
       rotationY={place.rotationY}
@@ -943,8 +1199,16 @@ function AlignPanel({ frame, songRange, onClose }: { frame: KeyboardFrame; songR
           { label: '↻ Turn', onClick: () => swingEnd(-m) },
         ],
         [
-          { label: '− Narrower keys', onClick: () => stretchEnd(-m), disabled: frame.whiteWidth <= MIN_WHITE_WIDTH },
-          { label: '+ Wider keys', onClick: () => stretchEnd(m), disabled: frame.whiteWidth >= MAX_WHITE_WIDTH },
+          {
+            label: snapping ? 'Cancel snap' : 'Snap to a key',
+            active: snapping,
+            onClick: () => {
+              setSnapNote(null)
+              setSnapping(!snapping)
+            },
+          },
+          { label: '− Narrower', onClick: () => stretchEnd(-m), disabled: frame.whiteWidth <= MIN_WHITE_WIDTH },
+          { label: '+ Wider', onClick: () => stretchEnd(m), disabled: frame.whiteWidth >= MAX_WHITE_WIDTH },
         ],
         ALIGN_STEPS.map((mm) => ({ label: `${mm} mm`, onClick: () => setStep(mm), active: mm === step })),
         [
@@ -973,6 +1237,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   const step = entry?.step.kind === 'song' ? (entry.step as SongStep) : null
   const settings = useAppStore((s) => s.settings)
   const profile = useAppStore((s) => s.profiles.find((p) => p.id === s.activeProfileId) ?? null)
+  const updateSettings = useAppStore((s) => s.updateSettings)
   const recordStep = useAppStore((s) => s.recordStep)
   const go = useAppStore((s) => s.go)
   const kid = profile?.kind === 'kid'
@@ -981,6 +1246,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   const phaseCal = useMRStore((s) => s.phase)
   const frame = useMRStore((s) => s.frame)
   const low = useMRStore((s) => s.low)
+  const previous = useMRStore((s) => s.previous)
   const calibrationNote = useMRStore((s) => s.calibrationNote)
   const setFrame = useMRStore((s) => s.setFrame)
   const restartCalibration = useMRStore((s) => s.restartCalibration)
@@ -1087,9 +1353,17 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   // Where the panel goes once the keyboard is placed: beside the song, facing the player.
   // (While calibrating it follows the player instead: see FollowHead.)
   const panelPlacement = useMemo(() => {
-    if (!frame) return { position: new Vector3(0, 1.2, -0.6), rotationY: 0 }
-    return besideSong(frame, songRange, 'left')
+    const place = frame ? besideSong(frame, songRange) : { position: new Vector3(0, 1.2, -0.6), rotationY: 0 }
+    return { ...place, tall: place.position.clone().add(new Vector3(0, (TALL_PANEL_H - PANEL_H) / 2, 0)) }
   }, [frame, songRange])
+
+  // Re-aligning: the piano is about where it was, so the steps appear there. Unless that's nowhere
+  // near the player; then the panel follows them, as it does the first time.
+  const realignPlace = useMemo(() => {
+    if (!previous) return null
+    const place = aboveKeys(previous, songRange, PANEL_H)
+    return Math.hypot(place.position.x - headPose.position.x, place.position.z - headPose.position.z) < 1.2 ? place : null
+  }, [previous, songRange])
 
   if (!step || !song) {
     return null
@@ -1098,6 +1372,11 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
   const exitButton: PanelButton = { label: 'Exit', onClick: onExit }
   // Not offered while playing, so a stray hand can't open it mid-song.
   const songsButton: PanelButton = { label: '♫ Songs', onClick: () => setPicking(true) }
+  const sheetOnly = settings.songView === 'sheet'
+  const viewRow: PanelButton[] = [
+    ...SONG_VIEWS.map(({ id, label }) => ({ label, onClick: () => updateSettings({ songView: id }), active: settings.songView === id })),
+    ...(sheetOnly && mode === 'wait' ? [{ label: `Key hint: ${settings.keyHint ? 'on' : 'off'}`, onClick: () => updateSettings({ keyHint: !settings.keyHint }) }] : []),
+  ]
   let title = step.title
   let status = `${PROVIDERS[settings.provider].label} coach · latency ${settings.latencyMs} ms`
   let body = ''
@@ -1153,7 +1432,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
       [
         { label: '↻ Again', onClick: start, primary: true },
         ...(drill ? [{ label: 'New drill →', onClick: () => go({ name: 'mr', stepId: newReadingStepId(drill.level) }) }] : []),
-        ...(nextEntry?.step.kind === 'song' && result.stars >= 2
+        ...(nextEntry?.step.kind === 'song' && (result.stars >= 2 || UNLOCK_ALL)
           ? [{ label: 'Next song →', onClick: () => go({ name: 'mr', stepId: next! }) }]
           : []),
         { label: mode === 'wait' ? 'Try Practice' : mode === 'practice' ? 'Try Perform' : 'Try Wait', onClick: () => setMode(mode === 'wait' ? 'practice' : mode === 'practice' ? 'perform' : 'wait') },
@@ -1166,7 +1445,11 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
         ? 'Paused. Press Resume when you’re ready.'
         : phase === 'playing'
           ? `${mode === 'wait' ? 'The music waits for each note.' : 'Keep going, even after a slip!'}`
-          : `${kid && step.kidText ? step.kidText : step.text}\n\nOrange = right hand, blue = left hand. Notes fall onto your keys${song.notes.some((n) => n.finger) ? '; the number is the finger' : ''}.`
+          : `${kid && step.kidText ? step.kidText : step.text}\n\n${
+              sheetOnly
+                ? 'Read from the page: the upper staff is your right hand, the lower staff your left.'
+                : `Orange = right hand, blue = left hand. Notes fall onto your keys${song.notes.some((n) => n.finger) ? '; the number is the finger' : ''}.`
+            }`
     if (calibrationNote && phase === 'idle') status = calibrationNote
     if (phase === 'idle' && !pianoHeard && !preview) {
       body = `Press any key on your piano to check it’s connected.${pianoReady() ? '' : ` ${pianoHelp()}`}${frame?.standIn ? ' (The stand-in keys are only a picture: touching them doesn’t play.)' : ''}`
@@ -1184,12 +1467,13 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
             })),
             [
               { label: mode === 'perform' ? '100%' : `Speed ${Math.round(effectiveTempo * 100)}%`, onClick: () => setTempo(tempo >= 1 ? 0.5 : Math.round((tempo + 0.1) * 10) / 10), disabled: mode === 'perform' },
-              { label: 'Adjust overlay', onClick: () => setAligning(!aligning), active: aligning },
+              { label: 'Adjust overlay', onClick: () => setAligning(true) },
               { label: 'Re-align', onClick: restartCalibration },
             ],
+            viewRow,
             [{ label: '▶ Start', onClick: start, primary: true }, songsButton, exitButton],
           ]
-        : [[{ label: phase === 'paused' ? '▶ Resume' : '❚❚ Pause', onClick: togglePause, primary: true }, { label: '↻ Restart', onClick: start }, ...(phase === 'paused' ? [songsButton] : []), exitButton]]
+        : [...(phase === 'paused' ? [viewRow] : []), [{ label: phase === 'paused' ? '▶ Resume' : '❚❚ Pause', onClick: togglePause, primary: true }, { label: '↻ Restart', onClick: start }, ...(phase === 'paused' ? [songsButton] : []), exitButton]]
   }
 
   return (
@@ -1200,9 +1484,13 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
       <TipMarkers />
       {frame && phaseCal === 'ready' && <KeyboardOverlay frame={frame} sessionRef={sessionRef} songRange={songRange} song={song} aligning={aligning} celebrating={phase === 'done' && (result?.stars ?? 0) >= 2} />}
       {phaseCal !== 'ready' ? (
-        <FollowHead>
-          <Panel title={title} status={status} body={body} rows={rows} position={ORIGIN} rotationY={0} />
-        </FollowHead>
+        realignPlace ? (
+          <Panel title={title} status={status} body={body} rows={rows} position={realignPlace.position} rotationY={realignPlace.rotationY} />
+        ) : (
+          <FollowHead>
+            <Panel title={title} status={status} body={body} rows={rows} position={ORIGIN} rotationY={0} />
+          </FollowHead>
+        )
       ) : picking ? (
         <SongPicker
           currentId={stepId}
@@ -1211,12 +1499,13 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
           onPick={pick}
           onClose={() => setPicking(false)}
         />
+      ) : aligning && frame ? (
+        <AlignPanel frame={frame} songRange={songRange} onClose={() => setAligning(false)} />
       ) : phase === 'playing' ? (
         <PlayingPanel sessionRef={sessionRef} total={song.notes.length} title={title} body={body} rows={rows} position={panelPlacement.position} rotationY={panelPlacement.rotationY} />
       ) : (
-        <Panel title={title} status={status} body={body} rows={rows} position={panelPlacement.position} rotationY={panelPlacement.rotationY} />
+        <Panel title={title} status={status} body={body} rows={rows} height={phase === 'idle' ? TALL_PANEL_H : PANEL_H} position={phase === 'idle' ? panelPlacement.tall : panelPlacement.position} rotationY={panelPlacement.rotationY} />
       )}
-      {aligning && frame && phaseCal === 'ready' && <AlignPanel frame={frame} songRange={songRange} onClose={() => setAligning(false)} />}
     </>
   )
 }

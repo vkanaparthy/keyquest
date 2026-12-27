@@ -1,7 +1,8 @@
 import { defineConfig, loadEnv, type Plugin, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 import mkcert from 'vite-plugin-mkcert'
-import { existsSync } from 'node:fs'
+import { appendFileSync, existsSync, statSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 /**
  * The browser never calls the model servers directly. It calls /api/muse or /api/ollama on
@@ -59,6 +60,26 @@ function pianoRelay(): Plugin {
         for (const client of server.ws.clients) {
           if (client !== sender) client.send('keyquest:midi', data)
         }
+      })
+    },
+  }
+}
+
+/**
+ * Headset log (DEVELOPMENT ONLY): saves the overlay-steadiness numbers the headset sends while in
+ * mixed reality (see src/mr/headsetDiag.ts) to headset.log, which git ignores.
+ */
+function headsetLog(): Plugin {
+  return {
+    name: 'keyquest-headset-log',
+    apply: 'serve',
+    configureServer(server) {
+      const file = resolve(server.config.root, 'headset.log')
+      server.ws.on('keyquest:diag', (data) => {
+        const line = JSON.stringify(data)
+        if (!line || line.length > 1000) return
+        if (existsSync(file) && statSync(file).size > 1_000_000) writeFileSync(file, '')
+        appendFileSync(file, `${new Date().toISOString()} ${line}\n`)
       })
     },
   }
@@ -165,7 +186,7 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [react(), mkcert(localMkcert ? { mkcertPath: localMkcert } : {}), pianoRelay(), offlineServiceWorker()],
+    plugins: [react(), mkcert(localMkcert ? { mkcertPath: localMkcert } : {}), pianoRelay(), headsetLog(), offlineServiceWorker()],
     resolve: { dedupe: ['three', 'react', 'react-dom'] },
     // Pre-bundle the 3D/XR libraries at startup, so opening mixed reality the first time
     // doesn't make the dev server reload the page.

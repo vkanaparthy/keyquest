@@ -72,7 +72,26 @@ export function keyWidth(frame: KeyboardFrame, midi: number): number {
   return isBlackKey(midi) ? frame.whiteWidth * 0.52 : frame.whiteWidth * 0.86
 }
 
+/**
+ * Width of a glow, lane or falling note: narrower than the key, so being a few millimetres out
+ * (hand tracking and the camera view both are, at times) never spills onto the key beside it.
+ */
+export function markWidth(frame: KeyboardFrame, midi: number): number {
+  return isBlackKey(midi) ? frame.whiteWidth * 0.42 : frame.whiteWidth * 0.58
+}
+
 const UP = new Vector3(0, 1, 0)
+
+/** How far (meters, + = right) the overlay must move for `midi`'s key to be centred under a fingertip. */
+export function snapOffset(frame: KeyboardFrame, tip: Vector3, midi: number): number {
+  return toKeyboard(frame, tip).x - keyCenterX(frame, midi)
+}
+
+/** A world position in the keyboard's local space (nudge included). */
+export function toKeyboard(frame: KeyboardFrame, point: Vector3): Vector3 {
+  const { position, quaternion } = frameTransform(frame)
+  return point.clone().sub(position).applyQuaternion(quaternion.invert())
+}
 
 /** World position and rotation for the keyboard's local space (nudge included). */
 export function frameTransform(frame: KeyboardFrame): { position: Vector3; quaternion: Quaternion } {

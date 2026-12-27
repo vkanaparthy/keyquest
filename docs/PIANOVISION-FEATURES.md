@@ -31,7 +31,7 @@ KeyQuest: ✅ has it · 🟡 partly · ❌ no
 | 14 | Chord names floating over the notes | V | 🟡 Free play names chords; songs don't |
 | 15 | Bar numbers beside the falling notes | V | ❌ in mixed reality |
 | 16 | Sheet music that follows along above the keys | P, V | ✅ grand staff |
-| 17 | Full sheet-music pages as panels you can place around the piano | V | ❌ |
+| 17 | Full sheet-music pages as panels you can place around the piano | V | 🟡 full pages of KeyQuest's own songs behind the keys; no PDFs, and the pages can't be moved |
 | 18 | Sheet music made automatically for songs | S | ✅ for built-in and imported songs |
 | 19 | Finger numbers made automatically | S | 🟡 built-in songs only, not imports |
 

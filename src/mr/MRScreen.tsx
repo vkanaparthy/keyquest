@@ -19,9 +19,12 @@ import { useMRStore } from './mrStore'
  */
 
 const xrStore = createXRStore({
-  frameRate: 'high',
+  // Not the 120 Hz maximum: when the headset can't keep up, the overlay judders against the piano.
+  frameRate: (rates) => Math.max(0, ...Array.from(rates).filter((r) => r <= 90)) || false,
   // The real hands are visible through passthrough; virtual hands would cover the keys.
-  hand: { model: false, teleportPointer: false },
+  // No grab pointer: it sits on the same fingertip as the touch pointer and always wins near a
+  // button, so poking one did nothing. A poke lands when the fingertip is about at the surface.
+  hand: { model: false, teleportPointer: false, grabPointer: false, touchPointer: { downRadius: 0.015 } },
   controller: { teleportPointer: false },
   emulate: false,
 })

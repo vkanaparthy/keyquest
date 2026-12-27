@@ -3,7 +3,7 @@ import { ALL_STEPS, UNITS, findStep } from '../content/lessons'
 import { READING_LEVELS, isReadingLevelUnlocked, newReadingStepId, readingProgressKey } from '../core/drills/reading'
 import { MySongs } from './MySongs'
 import type { Step } from '../music/types'
-import { isUnlocked, nextUpStepId, totalStars, useActiveProfile, useAppStore, useMyProgress } from '../store/useAppStore'
+import { UNLOCK_ALL, isReached, isUnlocked, nextUpStepId, totalStars, useActiveProfile, useAppStore, useMyProgress } from '../store/useAppStore'
 
 const KIND_ICON: Record<Step['kind'], string> = { intro: '📖', findKey: '🔎', finger: '🖐️', song: '🎹' }
 const KIND_LABEL: Record<Step['kind'], string> = { intro: 'Learn', findKey: 'Key game', finger: 'Finger drill', song: 'Play' }
@@ -22,7 +22,7 @@ export function MapScreen() {
   // Mixed reality plays song steps. Open the furthest song the player has unlocked, or the
   // first song if none is unlocked yet, so MR is reachable from the start.
   const songs = ALL_STEPS.filter((e) => e.step.kind === 'song')
-  const mrStep = [...songs].reverse().find((e) => isUnlocked(e.step.id, progress)) ?? songs[0]
+  const mrStep = [...songs].reverse().find((e) => isReached(e.step.id, progress)) ?? songs[0]
 
   return (
     <div className="screen map">
@@ -87,7 +87,7 @@ export function MapScreen() {
           </div>
           <div className="step-row">
             {READING_LEVELS.map((level) => {
-              const unlocked = isReadingLevelUnlocked(level.id, progress)
+              const unlocked = UNLOCK_ALL || isReadingLevelUnlocked(level.id, progress)
               const p = progress[readingProgressKey(level.id)]
               return (
                 <button
