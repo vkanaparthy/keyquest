@@ -69,6 +69,29 @@ function songStep(step: Omit<SongStep, 'kind'>): SongStep {
 
 const C_RANGE: [number, number] = [48, 72]
 
+/** Right hand, thumb on D4. */
+const RH_D_POSITION: Position = [62, 64, 65, 67, 69]
+
+/* "Drunken Sailor": a traditional shanty, in D Dorian so it stays on the white keys. */
+const SAILOR_ENDING = 'C5/5 q A4/4 q G4/3 q E4/2 q | D4/1 h D4/1 h'
+const SAILOR_MELODY = [
+  // Verse
+  'A4 q A4 e A4 e A4 q A4 e A4 e | A4 q D4 q F4 q A4 q',
+  'G4/5 q G4/5 e G4/5 e G4/5 q G4/5 e G4/5 e | G4/5 q C4/1 q E4/3 q G4/5 q',
+  'A4/2 q A4/2 e A4/2 e A4/2 q A4/2 e A4/2 e | A4/2 q B4/3 q C5/4 q D5/5 q',
+  SAILOR_ENDING,
+  // Chorus
+  'A4 h A4 q A4 q | A4 q D4 q F4 q A4 q',
+  'G4/5 h G4/5 q G4/5 q | G4/5 q C4/1 q E4/3 q G4/5 q',
+  'A4/2 h A4/2 q A4/2 q | A4/2 q B4/3 q C5/4 q D5/5 q',
+  SAILOR_ENDING,
+].join(' | ')
+
+const SAILOR_D = 'D3/5 h A3/1 h'
+const SAILOR_C = 'C3/5 h G3/1 h'
+const SAILOR_VERSE_BASS = [SAILOR_D, SAILOR_D, SAILOR_C, SAILOR_C, SAILOR_D, SAILOR_D, SAILOR_C, 'D3/5 w'].join(' | ')
+const SAILOR_BASS = `${SAILOR_VERSE_BASS} | ${SAILOR_VERSE_BASS}`
+
 /* ------------------------------------------------------------------ */
 /* Units                                                              */
 /* ------------------------------------------------------------------ */
@@ -664,7 +687,7 @@ export const UNITS: Unit[] = [
     title: 'Beyond five fingers',
     kidTitle: 'Explorer hands',
     emoji: '🚀',
-    summary: 'Thumb-under, the C major scale, and Twinkle Twinkle with a stretch to A.',
+    summary: 'Thumb-under, the C major scale, Twinkle Twinkle with a stretch to A, and a sea shanty.',
     steps: [
       {
         kind: 'intro',
@@ -744,6 +767,22 @@ export const UNITS: Unit[] = [
             'C4/1 q C4/1 q G4/4 q G4/4 q | A4/5 q A4/5 q G4/4 h | F4/4 q F4/4 q E4/3 q E4/3 q | D4/2 q D4/2 q C4/1 h | G4/5 q G4/5 q F4/4 q F4/4 q | E4/3 q E4/3 q D4/2 h | G4/5 q G4/5 q F4/4 q F4/4 q | E4/3 q E4/3 q D4/2 h | C4/1 q C4/1 q G4/4 q G4/4 q | A4/5 q A4/5 q G4/4 h | F4/4 q F4/4 q E4/3 q E4/3 q | D4/2 q D4/2 q C4/1 h',
           ),
         ),
+      }),
+      songStep({
+        id: 'u8-sailor',
+        title: 'Drunken Sailor',
+        text: 'A traditional sea shanty. Start with your thumb on D and finger 5 on A. The second line moves the whole hand one key down, and the third moves it up to finish on high D.',
+        kidText: 'Ahoy! A real sailor song. Put your thumb on D and your pinky on A, then set sail!',
+        defaultMode: 'wait',
+        song: song('drunken-sailor', 'Drunken Sailor', 92, melody('R', RH_D_POSITION, SAILOR_MELODY)),
+      }),
+      songStep({
+        id: 'u8-sailor-both',
+        title: 'Drunken Sailor with bass',
+        text: 'The left hand rocks between two notes, like a ship: D and A, then C and G. Learn each hand by itself first.',
+        kidText: 'Now your left hand rocks like a ship on the waves!',
+        defaultMode: 'wait',
+        song: song('drunken-sailor-both', 'Drunken Sailor with bass', 80, [...melody('R', RH_D_POSITION, SAILOR_MELODY), ...melody('L', LH_C_POSITION, SAILOR_BASS)]),
       }),
     ],
   },
