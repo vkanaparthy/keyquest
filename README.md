@@ -114,7 +114,7 @@ npm run build      # writes dist/: the app, manifest.webmanifest, icons and sw.j
 npm run preview    # serves dist/ at https://localhost:5174 to try it
 ```
 
-Host `dist/` on any static HTTPS server. The build includes a web app manifest (for installing and for Bubblewrap packaging) and a service worker generated in `vite.config.ts`. The service worker caches the app (about 1.4 MB; the desktop-only Quest emulator is left out), so after the first load KeyQuest starts and plays with no network. Pages load network-first, so a new release shows up the next time the headset is online. The AI coach needs the local model servers and the dev proxy, so in a production build it falls back to the built-in tips.
+Host `dist/` on any static HTTPS server; for Cloudflare Pages, see [docs/hosting.md](docs/hosting.md). The build includes a web app manifest (for installing and for Bubblewrap packaging) and a service worker generated in `vite.config.ts`. The service worker caches the app (about 1.4 MB; the desktop-only Quest emulator is left out), so after the first load KeyQuest starts and plays with no network. Pages load network-first, so a new release shows up the next time the headset is online. The AI coach needs the local model servers and the dev proxy, so a production build hides its settings and uses the built-in tips.
 
 ## Seasonal themes
 

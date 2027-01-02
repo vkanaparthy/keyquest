@@ -11,6 +11,9 @@ import type { Hand, Song, SongNote } from '../music/types'
 import { PROVIDERS, chatCompletion, describeAiError, stripReasoning, type Provider } from './localAiClient'
 import type { ProfileKind } from '../store/useAppStore'
 
+/** The models are only reachable through the dev server's proxy; the published app uses built-in tips. */
+export const AI_AVAILABLE = import.meta.env.DEV
+
 export interface CoachConfig {
   provider: Provider
   model: string
@@ -134,6 +137,7 @@ export function builtinTips(result: PlayResult, kind: ProfileKind, name: string)
 }
 
 export async function coachFeedback(result: PlayResult, config: CoachConfig, signal?: AbortSignal): Promise<CoachReply> {
+  if (!AI_AVAILABLE) return { text: builtinTips(result, config.kind, config.name), source: 'builtin' }
   try {
     const text = await chatCompletion({
       provider: config.provider,
@@ -242,6 +246,7 @@ export interface ExerciseReply {
 
 /** Asks the model for a short drill limited to the song's five-finger position. */
 export async function generateExercise(result: PlayResult, song: Song, config: CoachConfig): Promise<ExerciseReply> {
+  if (!AI_AVAILABLE) return { song: builtinExercise(result, song), source: 'builtin' }
   const { hand, position } = positionFor(song)
   const allowedNames = [...position].sort((a, b) => a - b).map(asciiNoteName)
   try {

@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly VITE_AI_PROVIDER?: string
+  readonly VITE_UNLOCK_ALL?: string
   readonly VITE_MUSE_MODEL?: string
   readonly VITE_OLLAMA_MODEL?: string
 }

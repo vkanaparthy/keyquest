@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:test": "tsc --noEmit && VITE_UNLOCK_ALL=true vite build --outDir dist-test",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },

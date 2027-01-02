@@ -9,7 +9,7 @@ import { PlaySession, type PlayResult } from '../engine/playSession'
 import { useLiveScore } from '../engine/useLiveScore'
 import { useInputState, useNoteEvents } from '../hooks'
 import { celebrate, click, unlockAudio } from '../services/audio'
-import { coachFeedback, type CoachConfig, type CoachReply } from '../services/coach'
+import { AI_AVAILABLE, coachFeedback, type CoachConfig, type CoachReply } from '../services/coach'
 import { connectMidi, heldNotes, pianoHelp, pianoReady } from '../services/input'
 import { PROVIDERS } from '../services/localAiClient'
 import { PIANO_HIGH, PIANO_LOW, isBlackKey, letterName, noteName, pitchClass } from '../music/theory'
@@ -1402,7 +1402,7 @@ export function MRScene({ stepId, preview = false, onExit }: MRSceneProps) {
     ...(sheetOnly && mode === 'wait' ? [{ label: `Key hint: ${settings.keyHint ? 'on' : 'off'}`, onClick: () => updateSettings({ keyHint: !settings.keyHint }) }] : []),
   ]
   let title = step.title
-  let status = `${PROVIDERS[settings.provider].label} coach · latency ${settings.latencyMs} ms`
+  let status = `${AI_AVAILABLE ? `${PROVIDERS[settings.provider].label} coach · ` : ''}latency ${settings.latencyMs} ms`
   let body = ''
   let rows: PanelButton[][] = []
 

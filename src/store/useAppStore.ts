@@ -236,10 +236,11 @@ export function useMyProgress(): Record<string, StepProgress> {
 }
 
 /**
- * TESTING: opens every step under `npm run dev`. Production builds always lock steps as usual.
- * Set to false to see the locks in development.
+ * TESTING: opens every step under `npm run dev` and in `npm run build:test`. The normal build
+ * always locks steps as usual.
+ * Set to false to see the locks.
  */
-export const UNLOCK_ALL = import.meta.env.DEV && true
+export const UNLOCK_ALL = import.meta.env.DEV || import.meta.env.VITE_UNLOCK_ALL === 'true'
 
 /** Every step can be opened when testing; otherwise only those the player has reached. */
 export function isUnlocked(stepId: string, progress: Record<string, StepProgress>): boolean {

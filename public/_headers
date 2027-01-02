@@ -1,0 +1,8 @@
+# Read by Cloudflare Pages; not served to visitors.
+/*
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+
+# Keep the free test address out of search results.
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex

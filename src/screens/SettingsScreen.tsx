@@ -4,6 +4,7 @@ import { LatencyCalibration } from '../components/LatencyCalibration'
 import { useInputState, useNoteEvents } from '../hooks'
 import { audioSettings, click, unlockAudio } from '../services/audio'
 import { COMPUTER_KEYMAP, RELAY_AVAILABLE, connectMidi, selectMidiDevice, setComputerBase } from '../services/input'
+import { AI_AVAILABLE } from '../services/coach'
 import { PROVIDERS, PROVIDER_ORDER, listModels, testConnection, type ConnectionReport, type Provider } from '../services/localAiClient'
 import { noteName } from '../music/theory'
 import { useActiveProfile, useAppStore } from '../store/useAppStore'
@@ -169,6 +170,7 @@ export function SettingsScreen() {
           </div>
         </section>
 
+        {AI_AVAILABLE && (
         <section className="card">
           <h2>🦉 AI coach</h2>
           <div className="segmented" role="radiogroup" aria-label="AI provider">
@@ -205,6 +207,7 @@ export function SettingsScreen() {
           {report && <p className={report.ok ? 'ok' : 'error'}>{report.message}</p>}
           <p className="muted small">If the model can’t be reached, KeyQuest uses built-in tips and exercises, so lessons always work.</p>
         </section>
+        )}
 
         {profile && (
           <section className="card">

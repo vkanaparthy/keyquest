@@ -3,7 +3,7 @@ import { Confetti, Stars } from '../../components/Chrome'
 import type { PlayResult } from '../../engine/playSession'
 import { PROVIDERS } from '../../services/localAiClient'
 import { pianoHelp } from '../../services/input'
-import { coachFeedback, generateExercise, type CoachConfig, type CoachReply } from '../../services/coach'
+import { AI_AVAILABLE, coachFeedback, generateExercise, type CoachConfig, type CoachReply } from '../../services/coach'
 import type { PlayMode, Song } from '../../music/types'
 import { useSeason } from '../../themes/seasons'
 
@@ -111,7 +111,7 @@ export function ResultsPanel({ result, song, coach, kid, isExercise, onRetry, on
           <span className="coach-avatar">{kid ? '🦉' : '🎓'}</span>
           <strong>{kid ? 'Coach Owl' : 'Coach'}</strong>
           <span className="muted small">
-            {reply ? (reply.source === 'ai' ? `${PROVIDERS[coach.provider].label} · ${coach.model}` : 'Built-in tip') : `Asking ${PROVIDERS[coach.provider].label}…`}
+            {reply ? (reply.source === 'ai' ? `${PROVIDERS[coach.provider].label} · ${coach.model}` : AI_AVAILABLE ? 'Built-in tip' : '') : `Asking ${PROVIDERS[coach.provider].label}…`}
           </span>
         </div>
         <p className={reply ? '' : 'thinking'}>{reply ? reply.text : kid ? 'Hmm, let me think about your playing…' : 'Listening back to your run…'}</p>
